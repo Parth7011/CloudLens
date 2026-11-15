@@ -9,6 +9,9 @@ let directPool = null;
 function parseSslConfig(connectionString) {
   // Neon requires SSL. When connecting to Neon via pg, enable SSL with rejectUnauthorized: false.
   if (!connectionString) return false;
+  if (connectionString.includes('localhost') || connectionString.includes('127.0.0.1')) {
+    return false;
+  }
   return {
     rejectUnauthorized: false
   };
@@ -80,27 +83,33 @@ export async function query(text, params = []) {
  * Diagnostic helper to check connection to Neon PostgreSQL.
  */
 export async function checkDatabaseConnection() {
-  if (!config.databaseUrl) {
+  if (!config.databaseUrl || config.databaseUrl.includes('username:password@ep-example')) {
     return {
       connected: false,
-      message: 'DATABASE_URL is not set. Please provide your Neon connection string in .env'
+      notConfigured: true,
+      message: 'DATABASE_URL is not configured. Please paste your Neon connection string in backend/.env',
+      hint: 'Copy backend/.env.example to backend/.env and replace DATABASE_URL with your Neon connection string (postgresql://...)'
     };
   }
 
   try {
     const currentPool = getPool();
-    const res = await currentPool.query('SELECT NOW() AS current_time, version()');
+    const res = await currentPool.query('SELECT NOW() AS current_time, current_database() AS database, version() AS version');
     return {
       connected: true,
+      notConfigured: false,
       message: 'Connected to Neon PostgreSQL',
+      database: res.rows[0].database,
       serverTime: res.rows[0].current_time,
       version: res.rows[0].version
     };
   } catch (err) {
     return {
       connected: false,
+      notConfigured: false,
       message: 'Failed to connect to Neon PostgreSQL',
-      error: err.message
+      error: err.message,
+      hint: 'Verify your Neon project is active, credentials are correct, and network access is allowed.'
     };
   }
 }

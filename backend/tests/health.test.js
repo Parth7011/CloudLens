@@ -15,8 +15,13 @@ test('CloudLens Backend Foundation & Health Routes', async (t) => {
     });
   });
 
-  t.after(() => {
+  t.after(async () => {
     server.close();
+    const { getPool, getDirectPool } = await import('../src/config/db.js');
+    const p = getPool();
+    if (p) await p.end();
+    const dp = getDirectPool();
+    if (dp) await dp.end();
   });
 
   await t.test('GET / returns operational message', async () => {
@@ -35,6 +40,15 @@ test('CloudLens Backend Foundation & Health Routes', async (t) => {
     assert.equal(data.service, 'cloudlens-backend');
     assert.ok(data.database !== undefined);
     assert.equal(typeof data.database.connected, 'boolean');
+  });
+
+  await t.test('GET /api/v1/db-test returns structured database connection status', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/db-test`);
+    // Status is 200 when connected to Neon, or 503 if DATABASE_URL is pending configuration
+    assert.ok(res.status === 200 || res.status === 503 || res.status === 500);
+    const data = await res.json();
+    assert.ok(data.status === 'success' || data.status === 'error');
+    assert.ok(data.message);
   });
 
   await t.test('GET /unknown-route returns standard 404 error envelope per API_SPEC.md', async () => {

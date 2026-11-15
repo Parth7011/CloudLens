@@ -4,48 +4,32 @@
 **Rule:** Update this file after every meaningful work session. Never fabricate progress or delete historical entries.
 
 ## Current status
-- **Phase:** Phase 4 Kickoff — Repository restructured into `frontend/` and `backend/` packages; Express modular monolith basic setup initialized
-- **Frontend:** Relocated to `frontend/` (React + Vite operational, 12 integrated routes, mock repository intact)
-- **Backend:** Initialized in `backend/` (Node.js + Express modular monolith, `/api/v1` route prefix, MySQL schema drafted)
-- **Database:** Relational schema defined in `backend/sql/schema.sql` (MySQL 8.0+); connection pool helper configured in `backend/src/shared/database/db.js`
-- **AWS integration:** Not started (realistic mock data isolated in repository layer)
-- **AI:** Explicitly deferred
-- **Current UI:** The existing implementation has a defined visual style; the final product design direction remains unapproved, consistent with the PRD and `AGENTS.md`.
-- **Primary pages planned:** 12
-- **GitHub attribution:** Copilot co-author attribution has been removed from the latest `main` commit; the branch history was rewritten with approval.
-- **Page 1 (Landing Page):** Clean modern SaaS presentation with light theme and interactive calculator
-- **Page 2 (Login):** Complete with client validation, remember me, back-to-home navigation, and session transition
-- **Page 3 (Sign Up):** Complete with account onboarding, validation, back-to-home navigation, and quick access
-- **Page 4 (Overview):** Executive dashboard with KPI summary, daily spend trajectory chart, service breakdown, and anomaly alerts
-- **Page 5 (Cost Explorer):** Multi-dimensional filters, daily run-rate visualizer, sortable/paginated records, and CSV export
-- **Page 6 (Budgets):** Macro spend ceiling, active guardrail cards, progress bars, threshold adjustment, and budget creation
-- **Page 7 (Anomalies):** KPI flags, severity/status filters, triage feed with live status transitions, and root-cause telemetry modal
-- **Pages 8–12:** Optimization, Reports, Integrations, Notifications, and Settings implemented with demo data
-- **Pair 1:** Landing Page (done), Login (done), Sign Up (done), Overview (done), Cost Explorer (done), Budgets (done), Anomalies (done)
-- **Pair 2:** Optimization (done), Reports (done), Integrations (done), Notifications (done), Settings (done)
+- **Phase:** Phase 4 Backend Development — Neon PostgreSQL hosted database initialized, provisioned via Neon CLI, migrations applied, and verified end-to-end with Express modular monolith backend.
+- **Frontend:** Located in `frontend/` (React + Vite operational, 12 integrated routes, production build passing).
+- **Backend:** Located in `backend/` (Node.js + Express modular monolith, ES Modules, `pg` driver with SSL for Neon, health & db-test endpoints live).
+- **Database:** Hosted PostgreSQL on Neon (`long-water-00948358` on branch `production`); 7 core normalized tables (`users`, `cloud_accounts`, `billing_imports`, `cost_records`, `budgets`, `anomalies`, `sync_history`, plus `_schema_migrations`) migrated and verified.
+- **AWS integration:** Next milestone (sample AWS billing dataset download, monthly splitting, and ingestion engine).
+- **AI:** Explicitly deferred.
+- **Primary pages planned:** 12 (all 12 frontend pages implemented with mock data, ready for backend API consumption).
+- **Pair 1:** Landing Page (done), Login (done), Sign Up (done), Overview (done), Cost Explorer (done), Budgets (done), Anomalies (done).
+- **Pair 2:** Optimization (done), Reports (done), Integrations (done), Notifications (done), Settings (done).
 
 ## Current decisions
-- Use React + Vite + JavaScript/JSX; no TypeScript.
-- Existing UI branding and styling (including its typography, palette, and landing-page visuals) describe the current implementation only; the docs still mark product naming and final design direction as undecided, so team approval remains open.
-- Decouple all data access behind `src/services/data/*Repository.js` using `src/mocks/*Data.js`.
-- Use MySQL for the planned backend database; `mysql2` is the proposed direct-SQL option pending team confirmation.
-- Build the frontend first with realistic mock AWS billing data.
-- Plan the backend as a modular monolith using Node.js + Express.
-- AWS is the first provider for later real integration.
-- Use deterministic analytics and rule-based anomalies initially.
-- No AI/LLM integration in the initial scope.
-- Strict Frontend-Only Phase: All business logic, mathematical analytics, SQL aggregations, and forecasting belong strictly to the future backend phase. Frontend code is pure UI presentation and interaction; all metrics and KPIs are consumed from predefined static mock fixtures (`src/mocks/`).
+- Use React + Vite + JavaScript/JSX for frontend; plain JavaScript (ES Modules) for backend. No TypeScript.
+- Database: Hosted PostgreSQL on Neon using `pg` connection pool with SSL (`rejectUnauthorized: false`). Pooled connection string (`DATABASE_URL`) for runtime queries, unpooled direct connection (`DIRECT_URL` / `DATABASE_URL_UNPOOLED`) for DDL migrations.
+- Credentials and environment variables kept in `.env.local` and `backend/.env` (strictly ignored by Git; `.env.example` provided).
+- Modular monolith architecture for Express backend: routes, controllers, services, repositories.
+- Strict user-level data isolation via `user_id` foreign keys and unique constraints across all database tables.
 
 ## Current blockers / open decisions
-- Final confirmation on database access tool before Phase 4 (`mysql2` vs Prisma).
-- Browser automation driver issue: Antigravity browser subagent encountered an environment restriction downloading Playwright binaries; manual inspection at `http://localhost:5173/` is available.
+- None. Database connection to Neon PostgreSQL verified successfully; migrations applied.
 
 ## Next actions
-1. **Repository owner:** Confirm GitHub's contributor list reflects the updated commit metadata after it refreshes.
-2. **Integration lead / both pairs:** Verify all 12 routes and primary interactions in the integrated frontend.
-3. **Team:** Confirm the product name and design direction; the existing UI style is implemented but not recorded as approved.
-4. **Team / backend owner:** Confirm the MySQL access approach (`mysql2` vs Prisma) before Phase 4.
-5. **Backend owner:** Begin the Express modular monolith and MySQL schema after frontend sign-off and the database decision.
+1. Download sample AWS billing CSV (`cloud_cost_usage.csv`) into `backend/sample-data/aws-sample/original/`.
+2. Inspect column structure and date range, then build monthly dataset splitter script.
+3. Implement CSV ingestion engine (file hash validation, idempotency, format detection).
+4. Implement mock AWS Cost Explorer API endpoint (`GET /api/v1/aws/cost-and-usage`).
+5. Implement authentication and user-specific billing/cost REST APIs.
 
 ## Session history
 
@@ -550,3 +534,54 @@
   - User configures `backend/.env` with Neon credentials.
   - Run database migrations (`npm run migrate`).
   - Proceed to Milestone 2 (Sample CSV download, inspection, monthly splitter, and ingestion engine).
+
+### 2026-11-15 (Session 19) — Neon PostgreSQL Connection Verification & db-test Endpoint
+- **Scope:** Established Neon PostgreSQL connection architecture with the `pg` driver, created connection diagnostic endpoint `GET /api/v1/db-test`, verified `.gitignore` rules for credentials, and added CLI test script.
+- **Files Created/Modified:**
+  - `backend/.gitignore`: Verified that `.env` and `.env*.local` are strictly ignored.
+  - `backend/.env.example`: Configured complete template with connection instructions for Neon pooled and direct URLs.
+  - `backend/.env`: Created local environment file (untracked/ignored by git) initialized with placeholders ready for user's Neon connection strings.
+  - `backend/src/config/env.js`: Improved path resolution to load `backend/.env` reliably regardless of execution working directory.
+  - `backend/src/config/db.js`: Configured `pg.Pool` connection pool with SSL (`rejectUnauthorized: false`) for Neon, parameterized query helper, and diagnostic function querying `NOW()`, `current_database()`, and `version()`.
+  - `backend/src/shared/database/db.js`: Unified shared database access by re-exporting Neon PostgreSQL pool and query methods from `config/db.js`.
+  - `backend/src/app.js`: Added `GET /api/v1/db-test` endpoint returning structured JSON diagnostics (200 on connection, 503 if not yet configured, 500 on network/auth failure).
+  - `backend/src/server.js`: Added EADDRINUSE fallback handler (ports 5000 -> 5001) for macOS AirPlay compatibility and logged `GET /api/v1/db-test`.
+  - `backend/src/test-db.js`: Created dedicated CLI diagnostic script that can be run with `npm run test:db`.
+  - `backend/package.json`: Added `test:db` script and verified `pg` dependency.
+  - `backend/tests/health.test.js`: Added automated test for `GET /api/v1/db-test`.
+- **Tests & Checks Run:**
+  - `npm test` in `backend/`: 5/5 subtests passed (`GET /`, `GET /api/v1/health`, `GET /api/v1/db-test`, `GET /unknown-route`).
+  - CLI diagnostic test (`npm run test:db`): Verified graceful diagnosis reporting when `DATABASE_URL` is awaiting user credentials.
+  - HTTP test: Verified server starts and responds to `GET /api/v1/db-test` with structured diagnostic payload.
+  - Git ignore check: Verified `git check-ignore -v backend/.env` confirms credentials file is not tracked.
+- **Next Steps:**
+  - Proceed to Milestone 2 (Sample CSV download, inspection, monthly splitter, and ingestion engine).
+
+### 2026-11-15 (Session 20) — Neon Setup, Deployment & End-to-End Verification
+- **Scope:** Initialized and provisioned Neon PostgreSQL on branch `production` for project `long-water-00948358` (org `org-restless-shadow-64444400`), pulled environment variables, applied relational migrations, and verified end-to-end functionality across build and live runtime.
+- **Operations Executed:**
+  - Installed `neon@latest` globally (`npm i -g neon@latest`, v9.5.0).
+  - Linked project: `neon init -y --org-id org-restless-shadow-64444400 --project-id long-water-00948358 --branch production --services postgres`.
+  - Authenticated and deployed: `neon deploy` successfully applied branch policy and pulled 5 variables into `.env.local` (`DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `NEON_BRANCH`, `NEON_BRANCH_ID`, `NEON_FUNCTION_HOST_SUFFIX`).
+  - Synced connection strings into `backend/.env` (both files strictly ignored by git).
+  - Executed database migrations: `npm run migrate` in `backend/` created all 7 core normalized tables (`users`, `cloud_accounts`, `billing_imports`, `cost_records`, `budgets`, `anomalies`, `sync_history`, plus `_schema_migrations`) on Neon PostgreSQL.
+  - Verified `npm run build` passes cleanly in 745ms (1,987 modules transformed, 0 errors).
+  - Verified live runtime via `GET /api/v1/health` and `GET /api/v1/db-test`: both returned HTTP 200 with live server timestamps and `neondb` database confirmation.
+- **Files Created/Modified:**
+  - `neon.ts`: Provisioning config file for Neon services.
+  - `.env.local`: Pulled Neon environment variables.
+  - `package.json`: Root package with monorepo build and development scripts.
+  - `backend/.env`: Updated with live Neon pooled and direct credentials.
+  - `backend/src/config/env.js`: Wired to load root `.env.local` and `DATABASE_URL_UNPOOLED`.
+  - `backend/tests/health.test.js`: Clean connection pool teardown.
+  - `PROJECT_LOG.md`: Documented Session 20.
+- **Tests & Checks Run:**
+  - `npm run build`: Succeeded in 745ms with 0 errors.
+  - `npm run test:db`: Verified CLI connection diagnostic to `ep-red-fire-a7emdong-pooler.ap-southeast-2.aws.neon.tech/neondb` returning PostgreSQL 18.7.
+  - `npm test` in `backend/`: 5/5 automated test suites passed.
+  - Direct SQL query: Verified all 7 application tables exist in `public` schema in Neon.
+  - HTTP checks: Verified `GET /api/v1/health` and `GET /api/v1/db-test` return HTTP 200 with database health status.
+- **Next Steps:**
+  - Proceed with Sample Billing Data download, inspection, and ingestion parser.
+
+

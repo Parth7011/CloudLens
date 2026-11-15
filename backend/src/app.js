@@ -21,7 +21,7 @@ app.use((req, res, next) => {
   next();
 });
 
-// Health check endpoint (Task 1 & Task 2)
+// Health check endpoint
 async function healthHandler(req, res) {
   const dbHealth = await checkDatabaseConnection();
 
@@ -35,9 +35,37 @@ async function healthHandler(req, res) {
   });
 }
 
-// Health routes
+// Database connection test endpoint (GET /api/v1/db-test)
+async function dbTestHandler(req, res) {
+  const result = await checkDatabaseConnection();
+
+  if (result.connected) {
+    return res.status(200).json({
+      status: 'success',
+      message: 'Connected to Neon PostgreSQL database successfully',
+      data: {
+        provider: 'Neon PostgreSQL (Cloud)',
+        database: result.database || 'neondb',
+        serverTime: result.serverTime,
+        version: result.version
+      }
+    });
+  }
+
+  const statusCode = result.notConfigured ? 503 : 500;
+  return res.status(statusCode).json({
+    status: 'error',
+    message: result.message || 'Failed to connect to Neon PostgreSQL',
+    error: result.error || null,
+    hint: result.hint || 'Please check your DATABASE_URL in backend/.env'
+  });
+}
+
+// Health & Database Test routes
 app.get('/health', healthHandler);
 app.get('/api/v1/health', healthHandler);
+app.get('/db-test', dbTestHandler);
+app.get('/api/v1/db-test', dbTestHandler);
 
 // Root route friendly welcome
 app.get('/', (req, res) => {
