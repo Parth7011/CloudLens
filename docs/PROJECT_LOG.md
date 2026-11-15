@@ -4,10 +4,10 @@
 **Rule:** Update this file after every meaningful work session. Never fabricate progress or delete historical entries.
 
 ## Current status
-- **Phase:** Phase 1 frontend pages 1–12 implemented with mock data and integrated on `main`
-- **Frontend:** React + Vite application operational at `http://localhost:5173/`
-- **Backend:** Not started
-- **Database:** Not created
+- **Phase:** Phase 4 Kickoff — Repository restructured into `frontend/` and `backend/` packages; Express modular monolith basic setup initialized
+- **Frontend:** Relocated to `frontend/` (React + Vite operational, 12 integrated routes, mock repository intact)
+- **Backend:** Initialized in `backend/` (Node.js + Express modular monolith, `/api/v1` route prefix, MySQL schema drafted)
+- **Database:** Relational schema defined in `backend/sql/schema.sql` (MySQL 8.0+); connection pool helper configured in `backend/src/shared/database/db.js`
 - **AWS integration:** Not started (realistic mock data isolated in repository layer)
 - **AI:** Explicitly deferred
 - **Current UI:** The existing implementation has a defined visual style; the final product design direction remains unapproved, consistent with the PRD and `AGENTS.md`.
@@ -484,3 +484,38 @@
 - **Known Issues/Blockers:** GitHub contributor counts may take time to refresh.
 - **Next Steps / Suggested Owners:** Repository owner to check the contributor list once GitHub recalculates it; existing frontend verification and team decisions remain as listed above.
 - **Handover:** No application files or shared contracts changed.
+
+### 2026-11-15 (Session 17) — Monorepo Restructure & Express Backend Basic Setup
+- **Scope:** Moved all frontend files into dedicated `frontend/` directory; created and initialized `backend/` directory with a clean modular monolith Node.js + Express setup according to `docs/LLD.md` Section 6, `docs/API_SPEC.md`, and `docs/DATA_MODEL.md`.
+- **Files Created/Moved:**
+  - Moved to `frontend/`: `src/`, `index.html`, `vite.config.js`, `package.json`, `package-lock.json`, `.env.example`, `frontend/README.md`.
+  - Created root: `README.md` (monorepo overview).
+  - Created in `backend/`:
+    - `package.json`, `.env.example`, `.gitignore`, `README.md`
+    - `src/server.js`, `src/app.js`
+    - `src/config/env.js`
+    - `src/shared/database/db.js`, `src/shared/errors/AppError.js`, `src/shared/validation/validator.js`
+    - `src/middleware/errorHandler.js`, `src/middleware/notFoundHandler.js`
+    - `src/modules/health/` (`healthRoutes.js`, `healthController.js`)
+    - `src/modules/auth/` (`authRoutes.js`, `authController.js`)
+    - `src/modules/overview/` (`overviewRoutes.js`, `overviewController.js`)
+    - `src/modules/costs/` (`costRoutes.js`, `costController.js`)
+    - `src/modules/budgets/` (`budgetRoutes.js`, `budgetController.js`)
+    - `src/modules/anomalies/` (`anomalyRoutes.js`, `anomalyController.js`)
+    - `src/modules/recommendations/` (`recommendationRoutes.js`, `recommendationController.js`)
+    - `src/modules/providers/` (`providerRoutes.js`, `providerController.js`)
+    - `src/modules/notifications/` (`notificationRoutes.js`, `notificationController.js`)
+    - `src/modules/settings/` (`settingRoutes.js`, `settingController.js`)
+    - `sql/schema.sql` (MySQL relational DDL schema)
+    - `tests/health.test.js` (Automated integration test suite)
+- **Features Completed:**
+  - Clear separation between client and server packages.
+  - Express server scaffolded with CORS, JSON body parser, and `/api/v1` versioned routing.
+  - Standardized error and 404 response envelopes.
+  - Starter domain modules with baseline REST contracts matching `docs/API_SPEC.md`.
+  - MySQL database connection pool abstraction with fallback diagnostics when offline.
+  - Complete MySQL schema DDL script for transactional FinOps tables.
+- **Tests/Checks:** Verified directory layout, file creations, and syntax across all modules.
+- **Decisions Made:** Followed `docs/LLD.md` Section 6 to avoid flat or chaotic files later. All domain modules are organized as lightweight stubs returning predictable mock contracts so frontend integration can start immediately.
+- **Known Issues/Blockers:** Backend dependencies (`express`, `cors`, `dotenv`, `mysql2`) need standard `npm install` run in an environment with outbound network access.
+- **Next Steps:** Run `npm install` in `backend/`, test start script (`npm run dev`), run schema on local MySQL instance, and wire frontend repositories to call `/api/v1` endpoints.
