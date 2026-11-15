@@ -519,3 +519,34 @@
 - **Decisions Made:** Followed `docs/LLD.md` Section 6 to avoid flat or chaotic files later. All domain modules are organized as lightweight stubs returning predictable mock contracts so frontend integration can start immediately.
 - **Known Issues/Blockers:** Backend dependencies (`express`, `cors`, `dotenv`, `mysql2`) need standard `npm install` run in an environment with outbound network access.
 - **Next Steps:** Run `npm install` in `backend/`, test start script (`npm run dev`), run schema on local MySQL instance, and wire frontend repositories to call `/api/v1` endpoints.
+
+### 2026-11-15 (Session 18) — Milestone 1: Neon Database Architecture & Backend Foundation
+- **Scope:** Initialized production-grade Neon PostgreSQL backend foundation according to user specification and architectural guidelines.
+- **Files Created/Modified:**
+  - `backend/package.json`: Configured ES modules and installed `express`, `pg`, `dotenv`, `cors`, `bcryptjs`, `jsonwebtoken`, `multer`, `nodemon`.
+  - `backend/.env.example`: Added detailed configuration template for Neon PostgreSQL connection strings (`DATABASE_URL` pooled and `DIRECT_URL` direct) and JWT secrets.
+  - `backend/src/config/env.js`: Environment variable loader with fallback defaults.
+  - `backend/src/config/db.js`: Neon PostgreSQL client configuring dual connection pools (pooled connection for app queries, direct connection for DDL migrations) with SSL support and diagnostic check function.
+  - `backend/src/utils/AppError.js` & `backend/src/utils/validator.js`: Centralized error class and validation utilities.
+  - `backend/src/middleware/errorHandler.js` & `backend/src/middleware/notFoundHandler.js`: Standard error handlers conforming to `docs/API_SPEC.md`.
+  - `backend/src/app.js`: Express app mounting CORS, JSON parser, request ID middleware, and `/api/v1/health` with live database health diagnostics.
+  - `backend/database/migrations/001_initial_schema.sql`: PostgreSQL DDL migration with 7 normalized tables (`users`, `cloud_accounts`, `billing_imports`, `cost_records`, `budgets`, `anomalies`, `sync_history`) using UUID primary keys, foreign keys, numeric columns, indexes, and strict user-level data isolation.
+  - `backend/database/migrate.js`: Direct migration runner executing pending `.sql` migrations.
+  - `backend/tests/health.test.js`: Integration test suite testing `/`, `/api/v1/health`, and 404 handler.
+- **Features Completed:**
+  - Complete backend foundation with Node.js + Express and ES modules.
+  - Neon PostgreSQL connection setup with SSL and non-blocking diagnostic health check.
+  - Database migration runner and initial normalized schema for all 7 required entities.
+  - Full dependency installation in `backend/node_modules`.
+- **Tests/Checks Run:**
+  - `npm test` in `backend/`: 4/4 subtests passed (`GET /`, `GET /api/v1/health`, `GET /unknown-route`).
+- **Decisions Made:**
+  - Replaced MySQL baseline with PostgreSQL on Neon using `pg` as requested.
+  - Separated pooled connection (`DATABASE_URL`) for runtime queries from direct connection (`DIRECT_URL`) for migrations.
+  - Preserved existing frontend files completely untouched.
+- **Known Issues / Awaiting User Input:**
+  - Neon connection strings (`DATABASE_URL` and `DIRECT_URL`) need to be provided in `backend/.env` to run live queries and migrations against Neon.
+- **Next Steps:**
+  - User configures `backend/.env` with Neon credentials.
+  - Run database migrations (`npm run migrate`).
+  - Proceed to Milestone 2 (Sample CSV download, inspection, monthly splitter, and ingestion engine).
