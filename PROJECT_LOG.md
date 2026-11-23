@@ -4,11 +4,11 @@
 **Rule:** Update this file after every meaningful work session. Never fabricate progress or delete historical entries.
 
 ## Current status
-- **Phase:** Phase 4 Backend Development — Neon PostgreSQL hosted database initialized, provisioned via Neon CLI, migrations applied, and verified end-to-end with Express modular monolith backend.
-- **Frontend:** Located in `frontend/` (React + Vite operational, 12 integrated routes, production build passing).
-- **Backend:** Located in `backend/` (Node.js + Express modular monolith, ES Modules, `pg` driver with SSL for Neon, health & db-test endpoints live).
-- **Database:** Hosted PostgreSQL on Neon (`long-water-00948358` on branch `production`); 7 core normalized tables (`users`, `cloud_accounts`, `billing_imports`, `cost_records`, `budgets`, `anomalies`, `sync_history`, plus `_schema_migrations`) migrated and verified.
-- **AWS integration:** Next milestone (sample AWS billing dataset download, monthly splitting, and ingestion engine).
+- **Phase:** Phase 4 Backend Development Completed — Neon PostgreSQL Migration 002 applied, dedicated demo user seeded, 66,427 synthetic records imported, JWT authentication and PostgreSQL analytics APIs operational, and frontend wired end-to-end.
+- **Frontend:** Located in `frontend/` (React + Vite operational, 12 integrated routes, connected to live backend with offline fallback, production build passing).
+- **Backend:** Located in `backend/` (Node.js + Express modular monolith, ES Modules, `pg` driver with SSL for Neon, JWT auth, overview, costs, anomalies, budgets, and recommendations live).
+- **Database:** Hosted PostgreSQL on Neon (`long-water-00948358` on branch `production`); 66,427 records in `cost_records`, 1 dedicated demo user (`Alex Morgan`), 1 connected cloud account (`AWS Demo Account`).
+- **AWS integration:** Completed. Full 18-month historical dataset (Jan 2023 - Jun 2024, $926,159.01 USD) ingested and queryable.
 - **AI:** Explicitly deferred.
 - **Primary pages planned:** 12 (all 12 frontend pages implemented with mock data, ready for backend API consumption).
 - **Pair 1:** Landing Page (done), Login (done), Sign Up (done), Overview (done), Cost Explorer (done), Budgets (done), Anomalies (done).
@@ -582,6 +582,67 @@
   - Direct SQL query: Verified all 7 application tables exist in `public` schema in Neon.
   - HTTP checks: Verified `GET /api/v1/health` and `GET /api/v1/db-test` return HTTP 200 with database health status.
 - **Next Steps:**
-  - Proceed with Sample Billing Data download, inspection, and ingestion parser.
+  - Complete Milestone 1 inspection, dataset profiling, and backend folder consolidation.
+
+### 2026-11-22 (Session 22) — Preflight Neon Schema Inspection, Migration 002 & Ingestion Engine Validation
+- **Scope:** Completed full inspection of existing Neon schema constraints and columns; prepared `002_schema_simplification.sql`; designed streaming CSV parser and batch importer service; resolved server port conflict logging; tested migration and 100-row sample inside a safe transaction rollback.
+- **Operations Executed:**
+  - Queried `information_schema` and `pg_indexes` on live Neon PostgreSQL to inspect exact column nullability, foreign keys, and indexes. Confirmed that `cloud_accounts.is_demo` already exists, `cost_records.currency` already exists, and identified that `user_id` required `DROP NOT NULL` for demo data.
+  - Drafted `backend/database/migrations/002_schema_simplification.sql` adhering strictly to user requirements: removed invalid `COALESCE` table constraints, added demo support without fake user accounts, dropped rigid `uq_user_idempotency`, and added dataset columns (`team`, `resource_id`, `instance_type`, `unit_cost`).
+  - Built streaming parser (`syntheticParser.js`) and transactional batch importer (`billing.service.js`) with SHA-256 file-level deduplication.
+  - Executed automated dry-run verification (`backend/tests/verify_migration_and_sample.js`): executed Migration 002 DDL, created demo cloud account, created demo billing import, and batch inserted 100 sample records into Neon PostgreSQL, verified aggregations, and safely rolled back the transaction. Confirmed database remains in pristine state (0 rows).
+  - Fixed server port collision handler in `backend/src/server.js` to log clear, actionable instructions regarding macOS AirPlay Receiver instead of silent fallback.
+- **Files Created/Modified:**
+  - `backend/database/migrations/002_schema_simplification.sql`: Migration 002 (ready for user review).
+  - `backend/src/modules/billing/syntheticParser.js`: Streaming CSV parser with file hashing and validation.
+  - `backend/src/modules/billing/billing.service.js`: Reusable transactional batch importer.
+  - `backend/src/server.js`: Explicit port collision logging with actionable macOS guidance.
+  - `backend/tests/verify_migration_and_sample.js`: Automated preflight verification test.
+  - `PROJECT_LOG.md`: Documented Session 22.
+- **Tests & Checks Run:**
+  - `npm test`: 5/5 backend tests passed.
+  - Preflight verification test: DDL executed cleanly, batch insert passed, aggregate queries verified, transaction rolled back safely.
+  - Confirmed 0 modifications to `frontend/`.
+### 2026-11-23 (Session 23) — Migration 002, Full Dataset Ingestion, JWT Auth & Frontend Integration
+- **Scope:** Applied Migration 002 to live Neon PostgreSQL; seeded dedicated demo user (`Alex Morgan`, `demo@cloudlens.local`) and `AWS Demo Account`; executed full streaming batch ingestion of all 66,427 synthetic billing records ($926,159.01 USD); implemented real bcrypt/JWT authentication and JWT middleware; implemented live analytical domain endpoints (`overview`, `costs`, `anomalies`, `budgets`, `recommendations`); wired frontend data repository and login/signup to the live backend.
+- **Operations Executed:**
+  - Applied `002_schema_simplification.sql` via `node backend/database/migrate.js` adding dataset columns and indexes while preserving all strict `NOT NULL` constraints.
+  - Idempotently seeded demo user `Alex Morgan` (`demo@cloudlens.local`) with bcrypt-hashed password from `DEMO_USER_PASSWORD` and created linked `AWS Demo Account` (`123456789012`).
+  - Streamed and ingested all 66,427 rows from `cloud_cost_usage.csv` into `cost_records` using deterministic row idempotency key `${fileHash}_${rowIndex}` in 75 seconds.
+  - Verified total spend on Neon: exactly $926,159.01 USD across 8 AWS services (EBS $393.8k, EC2 $184.6k, SageMaker $110.5k, S3 $88.6k, CloudFront $60.4k, RDS $45.5k, Redshift $40.0k, Lambda $2.7k).
+  - Built `authMiddleware.js` standardizing `req.user = { id: decoded.sub, email: decoded.email, role: decoded.role }`.
+  - Wired live analytical endpoints: `/api/v1/auth/login`, `/api/v1/auth/register`, `/api/v1/auth/me`, `/api/v1/overview`, `/api/v1/costs`, `/api/v1/costs/trends`, `/api/v1/anomalies`, `/api/v1/budgets`, `/api/v1/recommendations`.
+  - Updated `frontend/src/services/costRepository.js` to call the live backend REST endpoints with JWT Bearer tokens and graceful offline fallback.
+  - Updated `LoginPage.jsx` with real backend login and a 1-click "Alex Morgan (Demo Account)" quick-fill button.
+  - Updated `SignupPage.jsx` with real backend registration.
+  - Added synthetic dataset transparency banner on the overview dashboard.
+  - Passed 13/13 automated backend tests (`npm test`).
+  - Passed frontend Vite production build (`npm run build` in 797ms, 0 errors).
+- **Files Created/Modified:**
+  - `backend/database/migrations/002_schema_simplification.sql`: Applied to Neon.
+  - `backend/src/seeds/seedDemoUser.js`: Demo user & account seeder.
+  - `backend/scripts/importFullDataset.js`: Ingestion runner.
+  - `backend/src/middleware/authMiddleware.js`: Bearer token JWT verification.
+  - `backend/src/modules/auth/authController.js` & `authRoutes.js`: User registration & login.
+  - `backend/src/modules/overview/overviewController.js`: Live overview KPIs from PostgreSQL.
+  - `backend/src/modules/costs/costController.js` & `costRoutes.js`: Filtered, paginated costs & trends.
+  - `backend/src/modules/anomalies/anomalyController.js`: Real spend spike anomaly detection.
+  - `backend/src/modules/budgets/budgetController.js`: Budgets with live utilization.
+  - `backend/src/modules/recommendations/recommendationController.js`: EBS/EC2 optimization insights.
+  - `backend/src/app.js`: Mounted all `/api/v1` domain routes.
+  - `backend/tests/api_endpoints.test.js`: 8 end-to-end integration tests.
+  - `frontend/src/services/costRepository.js`: Connected frontend to backend APIs with fallback.
+  - `frontend/src/pages/LoginPage.jsx` & `SignupPage.jsx`: Live auth integration & demo quick-fill.
+  - `frontend/src/pages/OverviewPage.jsx`: Demo transparency banner.
+  - `PROJECT_LOG.md`: Documented Session 23.
+- **Tests & Checks Run:**
+  - `npm test`: 13/13 tests passed.
+  - `npm run build`: Production bundle generated in 797ms with 0 errors.
+  - Neon database audit query: 66,427 rows, 1 user, 1 cloud account, 1 billing import.
+- **Next Steps:**
+  - Ready for final review, presentation to user, and deployment preparation.
+
+
+
 
 
