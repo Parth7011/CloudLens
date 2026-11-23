@@ -1,10 +1,10 @@
 import { Router } from 'express';
-import { getCosts, getCostTrends, getCostBreakdown } from './costController.js';
+import { getCosts, getCostTrends, getDimensions } from './costController.js';
 
 const router = Router();
 
 router.get('/', getCosts);
 router.get('/trends', getCostTrends);
-router.get('/breakdown', getCostBreakdown);
+router.get('/dimensions', getDimensions);
 
 export default router;

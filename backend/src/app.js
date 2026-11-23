@@ -5,6 +5,13 @@ import { checkDatabaseConnection } from './config/db.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { notFoundHandler } from './middleware/notFoundHandler.js';
 
+import authRoutes from './modules/auth/authRoutes.js';
+import overviewRoutes from './modules/overview/overviewRoutes.js';
+import costRoutes from './modules/costs/costRoutes.js';
+import anomalyRoutes from './modules/anomalies/anomalyRoutes.js';
+import budgetRoutes from './modules/budgets/budgetRoutes.js';
+import recommendationRoutes from './modules/recommendations/recommendationRoutes.js';
+
 export const app = express();
 
 // Global Middleware
@@ -67,13 +74,28 @@ app.get('/api/v1/health', healthHandler);
 app.get('/db-test', dbTestHandler);
 app.get('/api/v1/db-test', dbTestHandler);
 
+// API v1 Domain Routes
+app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1/overview', overviewRoutes);
+app.use('/api/v1/costs', costRoutes);
+app.use('/api/v1/anomalies', anomalyRoutes);
+app.use('/api/v1/budgets', budgetRoutes);
+app.use('/api/v1/recommendations', recommendationRoutes);
+
 // Root route friendly welcome
 app.get('/', (req, res) => {
   res.json({
     message: 'CloudLens FinOps Modular Monolith Backend Operational',
     version: '0.1.0',
     health: '/api/v1/health',
-    endpoints: '/api/v1'
+    endpoints: {
+      auth: '/api/v1/auth',
+      overview: '/api/v1/overview',
+      costs: '/api/v1/costs',
+      anomalies: '/api/v1/anomalies',
+      budgets: '/api/v1/budgets',
+      recommendations: '/api/v1/recommendations'
+    }
   });
 });
 

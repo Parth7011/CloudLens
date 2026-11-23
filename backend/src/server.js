@@ -12,15 +12,12 @@ const server = app.listen(activePort, () => {
 
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {
-    const fallbackPort = activePort === 5000 ? 5001 : activePort + 1;
-    console.warn(`[CloudLens Backend] Port ${activePort} is busy (often macOS AirPlay receiver).`);
-    console.log(`[CloudLens Backend] Trying fallback port http://localhost:${fallbackPort}...`);
-    activePort = fallbackPort;
-    server.listen(activePort, () => {
-      console.log(`[CloudLens Backend] Running on http://localhost:${activePort}`);
-      console.log(`[CloudLens Backend] Health check: http://localhost:${activePort}/api/v1/health`);
-      console.log(`[CloudLens Backend] Database test: http://localhost:${activePort}/api/v1/db-test`);
-    });
+    console.error(`[CloudLens Backend] Port ${activePort} is already in use.`);
+    console.error(`[CloudLens Backend] On macOS, port 5000 is frequently occupied by AirPlay Receiver.`);
+    console.error(`[CloudLens Backend] To resolve this:`);
+    console.error(`  1. Disable AirPlay Receiver: System Settings -> General -> AirDrop & AirPlay -> Turn off 'AirPlay Receiver'`);
+    console.error(`  2. Or set a custom port in backend/.env: e.g. PORT=5001`);
+    process.exit(1);
   } else {
     console.error('[CloudLens Backend] Server startup error:', err);
     process.exit(1);

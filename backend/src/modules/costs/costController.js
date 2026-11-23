@@ -1,32 +1,88 @@
-import { parsePagination, validateDateRange } from '../../shared/validation/validator.js';
+import { query } from '../../config/db.js';
+import { parsePagination, validateDateRange } from '../../utils/validator.js';
 
-const MOCK_COST_RECORDS = [
-  { id: 'cost_001', provider: 'aws', accountId: '1234-5678-9012', service: 'Amazon EC2', region: 'us-east-1', environment: 'production', usageDate: '2026-10-31', amount: 345.20, currency: 'USD', costType: 'actual' },
-  { id: 'cost_002', provider: 'aws', accountId: '1234-5678-9012', service: 'Amazon RDS', region: 'us-east-1', environment: 'production', usageDate: '2026-10-31', amount: 189.50, currency: 'USD', costType: 'actual' },
-  { id: 'cost_003', provider: 'aws', accountId: '9876-5432-1098', service: 'Amazon S3', region: 'eu-west-1', environment: 'staging', usageDate: '2026-10-31', amount: 82.10, currency: 'USD', costType: 'actual' },
-  { id: 'cost_004', provider: 'aws', accountId: '1234-5678-9012', service: 'AWS Lambda', region: 'us-east-1', environment: 'production', usageDate: '2026-10-31', amount: 45.30, currency: 'USD', costType: 'actual' },
-  { id: 'cost_005', provider: 'aws', accountId: '5555-6666-7777', service: 'Amazon CloudFront', region: 'global', environment: 'production', usageDate: '2026-10-31', amount: 98.75, currency: 'USD', costType: 'actual' }
-];
-
+/**
+ * Returns filtered, paginated cost records from PostgreSQL.
+ */
 export async function getCosts(req, res, next) {
   try {
-    const { from, to, service, region, environment } = req.query;
-    validateDateRange(from, to);
-    const { page, limit } = parsePagination(req.query);
+    let userId = req.user?.id;
+    if (!userId) {
+      const demoRes = await query("SELECT id FROM users WHERE email = 'demo@cloudlens.local' LIMIT 1");
+      userId = demoRes.rows[0]?.id;
+    }
 
-    let filtered = [...MOCK_COST_RECORDS];
-    if (service) filtered = filtered.filter(c => c.service.toLowerCase().includes(service.toLowerCase()));
-    if (region) filtered = filtered.filter(c => c.region === region);
-    if (environment) filtered = filtered.filter(c => c.environment === environment);
+    const { from, to, service, region, environment, team } = req.query;
+    if (from || to) {
+      validateDateRange(from, to);
+    }
+    const { page, limit, offset } = parsePagination(req.query);
 
-    const paginated = filtered.slice((page - 1) * limit, page * limit);
+    const conditions = ['user_id = $1'];
+    const params = [userId];
+    let pIdx = 2;
+
+    if (from) {
+      conditions.push(`usage_date >= $${pIdx++}`);
+      params.push(from);
+    }
+    if (to) {
+      // Exclusive end date
+      conditions.push(`usage_date < $${pIdx++}`);
+      params.push(to);
+    }
+    if (service && service !== 'all') {
+      conditions.push(`LOWER(service) = LOWER($${pIdx++})`);
+      params.push(service);
+    }
+    if (region && region !== 'all') {
+      conditions.push(`region = $${pIdx++}`);
+      params.push(region);
+    }
+    if (environment && environment !== 'all') {
+      conditions.push(`environment = $${pIdx++}`);
+      params.push(environment);
+    }
+    if (team && team !== 'all') {
+      conditions.push(`team = $${pIdx++}`);
+      params.push(team);
+    }
+
+    const whereClause = conditions.join(' AND ');
+
+    // Total matching count
+    const countSql = `SELECT count(*) as total, round(SUM(unblended_cost), 2) as total_amount FROM cost_records WHERE ${whereClause}`;
+    const countRes = await query(countSql, params);
+    const total = parseInt(countRes.rows[0]?.total || '0', 10);
+    const totalAmount = parseFloat(countRes.rows[0]?.total_amount || '0');
+
+    // Paginated rows
+    const dataSql = `
+      SELECT id, provider, account_id, service, region, environment, team,
+             resource_id, instance_type, usage_date, unblended_cost AS amount,
+             currency, usage_quantity, usage_unit, unit_cost
+      FROM cost_records
+      WHERE ${whereClause}
+      ORDER BY usage_date DESC, unblended_cost DESC
+      LIMIT $${pIdx++} OFFSET $${pIdx++}
+    `;
+    const dataParams = [...params, limit, offset];
+    const dataRes = await query(dataSql, dataParams);
 
     res.json({
-      data: paginated,
+      data: dataRes.rows.map((r) => ({
+        ...r,
+        amount: parseFloat(r.amount)
+      })),
       pagination: {
         page,
         limit,
-        total: filtered.length
+        total,
+        totalPages: Math.ceil(total / limit)
+      },
+      summary: {
+        totalAmount,
+        currency: 'USD'
       }
     });
   } catch (err) {
@@ -34,39 +90,91 @@ export async function getCosts(req, res, next) {
   }
 }
 
+/**
+ * Returns time-series spend trends (monthly or daily) aggregated by service.
+ */
 export async function getCostTrends(req, res, next) {
   try {
-    const { from, to } = req.query;
-    validateDateRange(from, to);
+    let userId = req.user?.id;
+    if (!userId) {
+      const demoRes = await query("SELECT id FROM users WHERE email = 'demo@cloudlens.local' LIMIT 1");
+      userId = demoRes.rows[0]?.id;
+    }
+
+    const { from, to, granularity = 'monthly' } = req.query;
+
+    const conditions = ['user_id = $1'];
+    const params = [userId];
+    let pIdx = 2;
+
+    if (from) {
+      conditions.push(`usage_date >= $${pIdx++}`);
+      params.push(from);
+    }
+    if (to) {
+      conditions.push(`usage_date < $${pIdx++}`);
+      params.push(to);
+    }
+
+    const dateExpression = granularity === 'daily'
+      ? "TO_CHAR(usage_date, 'YYYY-MM-DD')"
+      : "TO_CHAR(usage_date, 'YYYY-MM')";
+
+    const sql = `
+      SELECT ${dateExpression} AS period,
+             service,
+             round(SUM(unblended_cost), 2) AS amount
+      FROM cost_records
+      WHERE ${conditions.join(' AND ')}
+      GROUP BY period, service
+      ORDER BY period ASC, amount DESC
+    `;
+
+    const trendRes = await query(sql, params);
+
+    // Group by period
+    const periodMap = new Map();
+    for (const row of trendRes.rows) {
+      if (!periodMap.has(row.period)) {
+        periodMap.set(row.period, { period: row.period, total: 0, byService: {} });
+      }
+      const entry = periodMap.get(row.period);
+      const amt = parseFloat(row.amount);
+      entry.total = Math.round((entry.total + amt) * 100) / 100;
+      entry.byService[row.service] = amt;
+    }
 
     res.json({
       currency: 'USD',
-      trends: [
-        { date: '2026-10-01', amount: 1200 },
-        { date: '2026-10-08', amount: 1350 },
-        { date: '2026-10-15', amount: 1280 },
-        { date: '2026-10-22', amount: 1410 },
-        { date: '2026-10-29', amount: 1390 }
-      ]
+      granularity,
+      trends: Array.from(periodMap.values())
     });
   } catch (err) {
     next(err);
   }
 }
 
-export async function getCostBreakdown(req, res, next) {
+/**
+ * Returns available filter options (services, regions, environments, teams).
+ */
+export async function getDimensions(req, res, next) {
   try {
-    const { groupBy = 'service' } = req.query;
+    let userId = req.user?.id;
+    if (!userId) {
+      const demoRes = await query("SELECT id FROM users WHERE email = 'demo@cloudlens.local' LIMIT 1");
+      userId = demoRes.rows[0]?.id;
+    }
+
+    const servicesRes = await query('SELECT DISTINCT service FROM cost_records WHERE user_id = $1 ORDER BY service', [userId]);
+    const regionsRes = await query('SELECT DISTINCT region FROM cost_records WHERE user_id = $1 ORDER BY region', [userId]);
+    const envsRes = await query('SELECT DISTINCT environment FROM cost_records WHERE user_id = $1 ORDER BY environment', [userId]);
+    const teamsRes = await query('SELECT DISTINCT team FROM cost_records WHERE user_id = $1 AND team IS NOT NULL ORDER BY team', [userId]);
+
     res.json({
-      groupBy,
-      currency: 'USD',
-      items: [
-        { name: 'Amazon EC2', amount: 18450.25, percentage: 43.74 },
-        { name: 'Amazon RDS', amount: 9820.10, percentage: 23.28 },
-        { name: 'Amazon S3', amount: 6310.80, percentage: 14.96 },
-        { name: 'AWS Lambda', amount: 4120.35, percentage: 9.77 },
-        { name: 'Others', amount: 3479.00, percentage: 8.25 }
-      ]
+      services: servicesRes.rows.map((r) => r.service),
+      regions: regionsRes.rows.map((r) => r.region),
+      environments: envsRes.rows.map((r) => r.environment),
+      teams: teamsRes.rows.map((r) => r.team)
     });
   } catch (err) {
     next(err);

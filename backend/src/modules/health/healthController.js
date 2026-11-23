@@ -1,4 +1,4 @@
-import { checkDatabaseConnection } from '../../shared/database/db.js';
+import { checkDatabaseConnection } from '../../config/db.js';
 
 export async function getHealth(req, res) {
   const dbStatus = await checkDatabaseConnection();

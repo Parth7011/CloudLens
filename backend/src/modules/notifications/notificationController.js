@@ -1,4 +1,4 @@
-import { AppError } from '../../shared/errors/AppError.js';
+import { AppError } from '../../utils/AppError.js';
 
 let MOCK_NOTIFICATIONS = [
   {

@@ -21,6 +21,11 @@ export const config = {
   neonBranch: process.env.NEON_BRANCH || 'production',
   neonBranchId: process.env.NEON_BRANCH_ID || '',
   jwtSecret: process.env.JWT_SECRET || 'dev-secret-key-change-in-production',
-  jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d'
+  jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
+  demoUser: {
+    name: process.env.DEMO_USER_NAME || 'Alex Morgan',
+    email: process.env.DEMO_USER_EMAIL || 'demo@cloudlens.local',
+    password: process.env.DEMO_USER_PASSWORD || ''
+  }
 };
 
