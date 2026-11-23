@@ -116,6 +116,47 @@ export default function OverviewPage() {
             </div>
           ) : (
             <>
+              {/* Synthetic Dataset Transparency Banner */}
+              {kpis?.demoBanner && (
+                <div
+                  style={{
+                    backgroundColor: '#eff6ff',
+                    border: '1px solid #bfdbfe',
+                    borderRadius: '12px',
+                    padding: '12px 18px',
+                    marginBottom: '20px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '12px',
+                    boxShadow: '0 2px 8px rgba(37, 99, 235, 0.04)'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <span
+                      style={{
+                        backgroundColor: '#2d62ff',
+                        color: '#ffffff',
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                        padding: '3px 8px',
+                        borderRadius: '6px',
+                        letterSpacing: '0.04em'
+                      }}
+                    >
+                      DEMO MODE
+                    </span>
+                    <span style={{ fontSize: '0.85rem', color: '#1e40af', fontWeight: 600 }}>
+                      {kpis.demoBanner}
+                    </span>
+                  </div>
+                  <span style={{ fontSize: '0.78rem', color: '#3b82f6', fontWeight: 600 }}>
+                    Connected: Alex Morgan (AWS Demo Account - 123456789012)
+                  </span>
+                </div>
+              )}
+
               {/* Row 1: Primary KPI Summary Grid */}
               <KPISummaryGrid kpis={kpis} />
 

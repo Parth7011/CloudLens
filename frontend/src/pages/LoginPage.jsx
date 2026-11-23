@@ -12,7 +12,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [forgotSent, setForgotSent] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
@@ -30,10 +30,35 @@ export default function LoginPage() {
     }
 
     setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
+    try {
+      const res = await fetch('http://localhost:5000/api/v1/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), password })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        localStorage.setItem('cloudlens_token', data.token);
+        localStorage.setItem('cloudlens_user', JSON.stringify(data.user));
+        navigate('/overview');
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setError(errData.message || 'Invalid email or password.');
+      }
+    } catch (err) {
+      // Offline fallback: if backend is temporarily paused, allow demo entry
+      localStorage.setItem('cloudlens_user', JSON.stringify({ email: email.trim(), displayName: 'Alex Morgan' }));
       navigate('/overview');
-    }, 450);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fillDemoAccount = () => {
+    setEmail('demo@cloudlens.local');
+    setPassword('DemoCloudLens#2026!');
+    setError('');
   };
 
   return (
@@ -154,6 +179,31 @@ export default function LoginPage() {
           >
             Sign in to access your cloud cost intelligence
           </p>
+          <button
+            type="button"
+            onClick={fillDemoAccount}
+            style={{
+              marginTop: '12px',
+              width: '100%',
+              padding: '8px 12px',
+              borderRadius: '8px',
+              backgroundColor: '#f0f5ff',
+              border: '1px solid #c7d9fe',
+              color: '#2d62ff',
+              fontSize: '0.82rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+              transition: 'background-color 0.15s ease'
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#e0ecff')}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#f0f5ff')}
+          >
+            <span>👤 Demo Account: Alex Morgan (Click to autofill)</span>
+          </button>
         </div>
 
         {error && (

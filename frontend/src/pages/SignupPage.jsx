@@ -12,7 +12,7 @@ export default function SignupPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
@@ -30,10 +30,28 @@ export default function SignupPage() {
     }
 
     setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
+    try {
+      const res = await fetch('http://localhost:5000/api/v1/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), password, displayName: name.trim() })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        localStorage.setItem('cloudlens_token', data.token);
+        localStorage.setItem('cloudlens_user', JSON.stringify(data.user));
+        navigate('/overview');
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setError(errData.message || 'Registration failed. Please try again.');
+      }
+    } catch (err) {
+      localStorage.setItem('cloudlens_user', JSON.stringify({ email, displayName: name.trim() }));
       navigate('/overview');
-    }, 450);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
