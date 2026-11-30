@@ -10,6 +10,24 @@ const EXPECTED_HEADERS = [
   'environment', 'instance_type', 'usage_amount', 'unit_cost', 'cost', 'month'
 ];
 
+const DEFAULT_USAGE_UNITS = {
+  EC2: 'Hrs',
+  RDS: 'Hrs',
+  Redshift: 'Hrs',
+  SageMaker: 'Hrs',
+  S3: 'GB-Mo',
+  EBS: 'GB-Mo',
+  CloudFront: 'GB',
+  Lambda: 'Requests'
+};
+
+function resolveUsageUnit(service, csvUsageUnit) {
+  if (csvUsageUnit && csvUsageUnit.trim()) {
+    return csvUsageUnit.trim();
+  }
+  return DEFAULT_USAGE_UNITS[service] || 'Units';
+}
+
 /**
  * Calculates SHA-256 hash of a file efficiently using a stream.
  */
@@ -95,6 +113,8 @@ export async function parseSyntheticCsv(filePath, options = {}) {
     const usageAmount = parseFloat(cols[headerMap.get('usage_amount')] || '0');
     const unitCost = parseFloat(cols[headerMap.get('unit_cost')] || '0');
     const costVal = parseFloat(cols[headerMap.get('cost')] || '0');
+    const usageUnitVal = headerMap.has('usage_unit') ? cols[headerMap.get('usage_unit')]?.trim() : null;
+    const currencyVal = headerMap.has('currency') ? cols[headerMap.get('currency')]?.trim() : null;
 
     if (!dateVal || !serviceVal || isNaN(costVal)) {
       continue; // Skip invalid row
@@ -115,10 +135,10 @@ export async function parseSyntheticCsv(filePath, options = {}) {
       environment: envVal || 'production',
       instanceType: instanceTypeVal,
       usageQuantity: isNaN(usageAmount) ? 0 : usageAmount,
-      usageUnit: serviceVal === 'EC2' || serviceVal === 'Redshift' ? 'Hrs' : serviceVal === 'S3' || serviceVal === 'EBS' ? 'GB-Mo' : 'Requests',
+      usageUnit: resolveUsageUnit(serviceVal, usageUnitVal),
       unitCost: isNaN(unitCost) ? 0 : unitCost,
       unblendedCost: costVal,
-      currency: 'USD',
+      currency: currencyVal || 'USD',
       rowIndex: totalRows
     };
 
