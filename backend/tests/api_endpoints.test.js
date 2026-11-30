@@ -66,8 +66,9 @@ describe('CloudLens Real Backend Endpoints on Neon PostgreSQL', () => {
     assert.ok(Array.isArray(body.topServices));
     assert.ok(body.topServices.length > 0);
     assert.ok(Array.isArray(body.dailyTrend));
-    assert.equal(body.meta.totalRecords, 66427);
-    assert.equal(body.meta.lifetimeSpend, 926159.01);
+    assert.equal(body.selectedMonth, '2026-11');
+    assert.equal(body.meta.totalRecords, 126548);
+    assert.equal(body.meta.lifetimeSpend, 1798711.79);
   });
 
   test('GET /api/v1/costs returns paginated records with filters', async () => {

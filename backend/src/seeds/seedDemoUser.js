@@ -93,6 +93,45 @@ export async function seedDemoUser(dbClient = null) {
   }
 }
 
+/**
+ * Idempotently aligns Alex Morgan's overall monthly demo budget to $95,000
+ * to match the 2026 synthetic spending pattern ($63k - $90k/mo).
+ * Preserves other users' budgets and does not overwrite custom edits above $60,000.
+ *
+ * @param {import('pg').PoolClient} dbClient
+ * @param {string} demoUserId
+ */
+export async function alignDemoMonthlyBudget(dbClient, demoUserId) {
+  if (!demoUserId) return { updated: false, inserted: false };
+
+  const existingRes = await dbClient.query(
+    `SELECT id, amount FROM budgets
+     WHERE user_id = $1 AND service_scope IS NULL AND name = 'Monthly AWS Overall Budget'
+     LIMIT 1`,
+    [demoUserId]
+  );
+
+  if (existingRes.rowCount > 0) {
+    const currentAmount = parseFloat(existingRes.rows[0].amount);
+    if (currentAmount === 60000) {
+      await dbClient.query(
+        `UPDATE budgets SET amount = 95000.00, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $1 AND user_id = $2`,
+        [existingRes.rows[0].id, demoUserId]
+      );
+      return { updated: true, inserted: false, amount: 95000.00 };
+    }
+    return { updated: false, inserted: false, amount: currentAmount };
+  }
+
+  await dbClient.query(
+    `INSERT INTO budgets (user_id, name, amount, currency, period, service_scope, threshold_percent)
+     VALUES ($1, 'Monthly AWS Overall Budget', 95000.00, 'USD', 'monthly', NULL, 80.00)`,
+    [demoUserId]
+  );
+  return { updated: false, inserted: true, amount: 95000.00 };
+}
+
 // Standalone execution support
 if (process.argv[1]?.endsWith('seedDemoUser.js')) {
   seedDemoUser()

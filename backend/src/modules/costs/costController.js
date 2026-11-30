@@ -1,17 +1,18 @@
 import { query } from '../../config/db.js';
 import { parsePagination, validateDateRange } from '../../utils/validator.js';
 
+async function resolveUserId(req) {
+  if (req.user?.id) return req.user.id;
+  const demoRes = await query("SELECT id FROM users WHERE email = 'demo@cloudlens.local' LIMIT 1");
+  return demoRes.rows[0]?.id || null;
+}
+
 /**
- * Returns filtered, paginated cost records from PostgreSQL.
+ * Returns filtered, paginated cost records from PostgreSQL in camelCase matching CostExplorerPage.
  */
 export async function getCosts(req, res, next) {
   try {
-    let userId = req.user?.id;
-    if (!userId) {
-      const demoRes = await query("SELECT id FROM users WHERE email = 'demo@cloudlens.local' LIMIT 1");
-      userId = demoRes.rows[0]?.id;
-    }
-
+    const userId = await resolveUserId(req);
     const { from, to, service, region, environment, team } = req.query;
     if (from || to) {
       validateDateRange(from, to);
@@ -27,7 +28,6 @@ export async function getCosts(req, res, next) {
       params.push(from);
     }
     if (to) {
-      // Exclusive end date
       conditions.push(`usage_date < $${pIdx++}`);
       params.push(to);
     }
@@ -50,29 +50,35 @@ export async function getCosts(req, res, next) {
 
     const whereClause = conditions.join(' AND ');
 
-    // Total matching count
-    const countSql = `SELECT count(*) as total, round(SUM(unblended_cost), 2) as total_amount FROM cost_records WHERE ${whereClause}`;
-    const countRes = await query(countSql, params);
-    const total = parseInt(countRes.rows[0]?.total || '0', 10);
-    const totalAmount = parseFloat(countRes.rows[0]?.total_amount || '0');
-
-    // Paginated rows
+    const countSql = `SELECT count(*) as total, round(COALESCE(SUM(unblended_cost), 0), 2) as total_amount FROM cost_records WHERE ${whereClause}`;
     const dataSql = `
-      SELECT id, provider, account_id, service, region, environment, team,
-             resource_id, instance_type, usage_date, unblended_cost AS amount,
-             currency, usage_quantity, usage_unit, unit_cost
+      SELECT id, provider, account_id AS "accountId", service, region, environment, team,
+             resource_id AS "resourceId", instance_type AS "instanceType",
+             TO_CHAR(usage_date, 'YYYY-MM-DD') AS "usageDate",
+             unblended_cost AS amount, currency,
+             usage_quantity AS "usageQuantity", usage_unit AS "usageUnit", unit_cost AS "unitCost"
       FROM cost_records
       WHERE ${whereClause}
       ORDER BY usage_date DESC, unblended_cost DESC
-      LIMIT $${pIdx++} OFFSET $${pIdx++}
+      LIMIT $${pIdx} OFFSET $${pIdx + 1}
     `;
-    const dataParams = [...params, limit, offset];
-    const dataRes = await query(dataSql, dataParams);
+
+    // Run count and data queries in parallel
+    const [countRes, dataRes] = await Promise.all([
+      query(countSql, params),
+      query(dataSql, [...params, limit, offset])
+    ]);
+
+    const total = parseInt(countRes.rows[0]?.total || '0', 10);
+    const totalAmount = parseFloat(countRes.rows[0]?.total_amount || '0');
 
     res.json({
       data: dataRes.rows.map((r) => ({
         ...r,
-        amount: parseFloat(r.amount)
+        accountId: r.accountId || '123456789012',
+        environment: r.environment || 'production',
+        costType: 'actual',
+        amount: parseFloat(r.amount || '0')
       })),
       pagination: {
         page,
@@ -95,12 +101,7 @@ export async function getCosts(req, res, next) {
  */
 export async function getCostTrends(req, res, next) {
   try {
-    let userId = req.user?.id;
-    if (!userId) {
-      const demoRes = await query("SELECT id FROM users WHERE email = 'demo@cloudlens.local' LIMIT 1");
-      userId = demoRes.rows[0]?.id;
-    }
-
+    const userId = await resolveUserId(req);
     const { from, to, granularity = 'monthly' } = req.query;
 
     const conditions = ['user_id = $1'];
@@ -132,7 +133,6 @@ export async function getCostTrends(req, res, next) {
 
     const trendRes = await query(sql, params);
 
-    // Group by period
     const periodMap = new Map();
     for (const row of trendRes.rows) {
       if (!periodMap.has(row.period)) {
@@ -159,16 +159,13 @@ export async function getCostTrends(req, res, next) {
  */
 export async function getDimensions(req, res, next) {
   try {
-    let userId = req.user?.id;
-    if (!userId) {
-      const demoRes = await query("SELECT id FROM users WHERE email = 'demo@cloudlens.local' LIMIT 1");
-      userId = demoRes.rows[0]?.id;
-    }
-
-    const servicesRes = await query('SELECT DISTINCT service FROM cost_records WHERE user_id = $1 ORDER BY service', [userId]);
-    const regionsRes = await query('SELECT DISTINCT region FROM cost_records WHERE user_id = $1 ORDER BY region', [userId]);
-    const envsRes = await query('SELECT DISTINCT environment FROM cost_records WHERE user_id = $1 ORDER BY environment', [userId]);
-    const teamsRes = await query('SELECT DISTINCT team FROM cost_records WHERE user_id = $1 AND team IS NOT NULL ORDER BY team', [userId]);
+    const userId = await resolveUserId(req);
+    const [servicesRes, regionsRes, envsRes, teamsRes] = await Promise.all([
+      query('SELECT DISTINCT service FROM cost_records WHERE user_id = $1 ORDER BY service', [userId]),
+      query('SELECT DISTINCT region FROM cost_records WHERE user_id = $1 ORDER BY region', [userId]),
+      query('SELECT DISTINCT environment FROM cost_records WHERE user_id = $1 ORDER BY environment', [userId]),
+      query('SELECT DISTINCT team FROM cost_records WHERE user_id = $1 AND team IS NOT NULL ORDER BY team', [userId])
+    ]);
 
     res.json({
       services: servicesRes.rows.map((r) => r.service),

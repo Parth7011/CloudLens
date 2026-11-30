@@ -4,6 +4,7 @@ import { config } from './config/env.js';
 import { checkDatabaseConnection } from './config/db.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { notFoundHandler } from './middleware/notFoundHandler.js';
+import { optionalAuthenticateToken } from './middleware/authMiddleware.js';
 
 import authRoutes from './modules/auth/authRoutes.js';
 import overviewRoutes from './modules/overview/overviewRoutes.js';
@@ -11,6 +12,7 @@ import costRoutes from './modules/costs/costRoutes.js';
 import anomalyRoutes from './modules/anomalies/anomalyRoutes.js';
 import budgetRoutes from './modules/budgets/budgetRoutes.js';
 import recommendationRoutes from './modules/recommendations/recommendationRoutes.js';
+import providerRoutes from './modules/providers/providerRoutes.js';
 
 export const app = express();
 
@@ -76,11 +78,12 @@ app.get('/api/v1/db-test', dbTestHandler);
 
 // API v1 Domain Routes
 app.use('/api/v1/auth', authRoutes);
-app.use('/api/v1/overview', overviewRoutes);
-app.use('/api/v1/costs', costRoutes);
-app.use('/api/v1/anomalies', anomalyRoutes);
-app.use('/api/v1/budgets', budgetRoutes);
-app.use('/api/v1/recommendations', recommendationRoutes);
+app.use('/api/v1/overview', optionalAuthenticateToken, overviewRoutes);
+app.use('/api/v1/costs', optionalAuthenticateToken, costRoutes);
+app.use('/api/v1/anomalies', optionalAuthenticateToken, anomalyRoutes);
+app.use('/api/v1/budgets', optionalAuthenticateToken, budgetRoutes);
+app.use('/api/v1/recommendations', optionalAuthenticateToken, recommendationRoutes);
+app.use('/api/v1/providers', optionalAuthenticateToken, providerRoutes);
 
 // Root route friendly welcome
 app.get('/', (req, res) => {

@@ -43,3 +43,17 @@ export function authenticateToken(req, res, next) {
     return next(new AppError('Invalid or corrupted authentication token.', 401, 'INVALID_TOKEN'));
   }
 }
+
+/**
+ * Optional authentication middleware:
+ * - If Authorization: Bearer <token> is provided, verifies it and sets req.user.
+ * - If no Authorization header is provided, leaves req.user undefined (controllers fall back to demo user).
+ * - If a malformed/expired token is provided, rejects with 401.
+ */
+export function optionalAuthenticateToken(req, res, next) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader) {
+    return next();
+  }
+  return authenticateToken(req, res, next);
+}
