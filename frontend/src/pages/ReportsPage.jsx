@@ -725,11 +725,23 @@ export default function ReportsPage() {
                     cursor: 'pointer'
                   }}
                 >
-                  {availableMonths.map((m) => (
-                    <option key={m.value} value={m.value}>
-                      {m.label}
-                    </option>
-                  ))}
+                  {availableMonths.map((m) => {
+                    const val = typeof m === 'string' ? m : m.value;
+                    let label = typeof m === 'string' ? m : m.label;
+                    if (typeof m === 'string' && /^\d{4}-\d{2}$/.test(m)) {
+                      const [y, mo] = m.split('-').map(Number);
+                      label = new Date(Date.UTC(y, mo - 1, 1)).toLocaleDateString('en-US', {
+                        month: 'long',
+                        year: 'numeric',
+                        timeZone: 'UTC'
+                      });
+                    }
+                    return (
+                      <option key={val} value={val}>
+                        {label}
+                      </option>
+                    );
+                  })}
                 </select>
               ) : (
                 <strong>{reportData?.period || reportData?.periodLabel || 'November 2026'}</strong>
