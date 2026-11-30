@@ -1,98 +1,169 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import AppSidebar from '../components/AppSidebar.jsx';
 import DashboardHeader from '../components/DashboardHeader.jsx';
-import { getBudgets } from '../services/costRepository.js';
+import {
+  getBudgets,
+  createBudgetItem,
+  updateBudgetItem,
+  deleteBudgetItem,
+  getCostDimensions
+} from '../services/costRepository.js';
 import { formatUSD } from '../utils/currency.js';
 import {
-  ShieldAlert,
   Plus,
-  AlertTriangle,
   CheckCircle,
   Clock,
-  TrendingUp,
   Sliders,
-  Bell,
   X,
-  Check,
   Hash,
-  RefreshCw
+  RefreshCw,
+  AlertCircle,
+  Trash2
 } from 'lucide-react';
+
+function formatCycleLabel(monthStr) {
+  if (!monthStr) return 'Current Billing Cycle';
+  const [y, m] = monthStr.split('-').map(Number);
+  if (!y || !m) return monthStr;
+  return `${new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-US', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC'
+  })} Cycle`;
+}
 
 export default function BudgetsPage() {
   const [budgets, setBudgets] = useState([]);
+  const [activeMonth, setActiveMonth] = useState(null);
+  const [budgetSummary, setBudgetSummary] = useState({ totalBudget: 0, totalSpend: 0 });
+  const [availableServices, setAvailableServices] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
   const [selectedAccount, setSelectedAccount] = useState('123456789012');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingBudget, setEditingBudget] = useState(null);
   const [notificationToast, setNotificationToast] = useState('');
+  const requestIdRef = useRef(0);
 
   // Form state for creating a budget
   const [formName, setFormName] = useState('');
-  const [formCategory, setFormCategory] = useState('Compute');
+  const [formServiceScope, setFormServiceScope] = useState('');
   const [formCap, setFormCap] = useState(15000);
   const [formWarning, setFormWarning] = useState(80);
-  const [formCritical, setFormCritical] = useState(90);
-  const [formChannel, setFormChannel] = useState('#cloud-alerts');
 
-  const fetchBudgetsData = async () => {
+  const fetchBudgetsData = useCallback(async () => {
+    const reqId = ++requestIdRef.current;
     setLoading(true);
+    setError(null);
     try {
-      const data = await getBudgets();
-      setBudgets(data);
+      const res = await getBudgets();
+      if (reqId !== requestIdRef.current) return;
+      setBudgets(res.budgets);
+      setActiveMonth(res.month);
+      setBudgetSummary(res.summary);
     } catch (err) {
+      if (reqId !== requestIdRef.current) return;
       console.error('Failed to load budgets:', err);
+      setError(err.message || 'Unable to load budget policies. Please retry.');
     } finally {
-      setLoading(false);
+      if (reqId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
-  };
+  }, [selectedAccount]);
 
   useEffect(() => {
     fetchBudgetsData();
+  }, [fetchBudgetsData]);
+
+  useEffect(() => {
+    let cancelled = false;
+    getCostDimensions()
+      .then((dims) => {
+        if (!cancelled) setAvailableServices(dims.services || []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const totalMonthlyCap = budgets.reduce((acc, b) => acc + b.cap, 0) || 50000;
-  const totalCurrentSpend = budgets.reduce((acc, b) => acc + b.currentSpend, 0) || 42850.40;
-  const overallUtilization = ((totalCurrentSpend / totalMonthlyCap) * 100).toFixed(1);
-  const remainingBudget = Math.max(0, totalMonthlyCap - totalCurrentSpend);
+  const overallBudget = budgets.find((b) => !b.serviceScope) || null;
+  const macroCap = overallBudget ? Number(overallBudget.cap || 0) : Number(budgetSummary.totalBudget || 0);
+  const macroSpend = Number(budgetSummary.totalSpend ?? (overallBudget ? overallBudget.currentSpend : 0));
+  const macroUtilization = overallBudget
+    ? Number(overallBudget.utilization ?? 0)
+    : macroCap > 0
+    ? Math.round((macroSpend / macroCap) * 1000) / 10
+    : 0;
+  const macroProjected = overallBudget ? Number(overallBudget.projectedSpend ?? 0) : macroSpend;
+  const remainingBudget = Math.max(0, macroCap - macroSpend);
 
-  const handleCreateSubmit = (e) => {
-    e.preventDefault();
-    if (!formName.trim()) return;
-
-    const newBudget = {
-      id: `b_custom_${Date.now()}`,
-      name: formName,
-      category: formCategory,
-      scope: formCategory.toLowerCase(),
-      period: 'Monthly',
-      cap: Number(formCap),
-      currentSpend: 0,
-      projectedSpend: Number(formCap) * 0.85,
-      unit: 'USD',
-      warningThreshold: Number(formWarning),
-      criticalThreshold: Number(formCritical),
-      channel: formChannel.startsWith('#') ? formChannel : `#${formChannel}`,
-      status: 'healthy',
-      lastUpdated: 'Just now'
-    };
-
-    setBudgets([newBudget, ...budgets]);
-    setShowCreateModal(false);
-    setFormName('');
-    setNotificationToast(`Budget policy "${newBudget.name}" configured successfully!`);
+  const showToast = (msg) => {
+    setNotificationToast(msg);
     setTimeout(() => setNotificationToast(''), 3500);
   };
 
-  const handleUpdateThresholds = (e) => {
+  const handleCreateSubmit = async (e) => {
     e.preventDefault();
-    if (!editingBudget) return;
+    if (!formName.trim() || submitting) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await createBudgetItem({
+        name: formName.trim(),
+        amount: Number(formCap),
+        serviceScope: formServiceScope || null,
+        thresholdPercent: Number(formWarning)
+      });
+      setShowCreateModal(false);
+      setFormName('');
+      setFormServiceScope('');
+      await fetchBudgetsData();
+      showToast(`Budget policy "${formName.trim()}" created successfully!`);
+    } catch (err) {
+      setError(err.message || 'Failed to create budget policy.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
-    setBudgets((prev) =>
-      prev.map((b) => (b.id === editingBudget.id ? { ...editingBudget } : b))
-    );
-    setNotificationToast(`Threshold policy for "${editingBudget.name}" updated!`);
-    setEditingBudget(null);
-    setTimeout(() => setNotificationToast(''), 3500);
+  const handleUpdateThresholds = async (e) => {
+    e.preventDefault();
+    if (!editingBudget || submitting) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await updateBudgetItem(editingBudget.id, {
+        amount: Number(editingBudget.cap),
+        warningThreshold: Number(editingBudget.warningThreshold)
+      });
+      const updatedName = editingBudget.name;
+      setEditingBudget(null);
+      await fetchBudgetsData();
+      showToast(`Policy "${updatedName}" updated!`);
+    } catch (err) {
+      setError(err.message || 'Failed to update budget policy.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDeleteBudget = async (budget) => {
+    if (!budget?.id || deletingId) return;
+    setDeletingId(budget.id);
+    setError(null);
+    try {
+      await deleteBudgetItem(budget.id);
+      await fetchBudgetsData();
+      showToast(`Budget policy "${budget.name}" deleted.`);
+    } catch (err) {
+      setError(err.message || 'Failed to delete budget policy.');
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   return (
@@ -175,6 +246,43 @@ export default function BudgetsPage() {
             </div>
           )}
 
+          {/* Error Banner with Retry */}
+          {error && (
+            <div
+              style={{
+                backgroundColor: '#fef2f2',
+                border: '1px solid #fecaca',
+                borderRadius: '12px',
+                padding: '16px 20px',
+                marginBottom: '20px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#b91c1c', fontSize: '0.88rem', fontWeight: 600 }}>
+                <AlertCircle size={18} />
+                <span>{error}</span>
+              </div>
+              <button
+                onClick={fetchBudgetsData}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: '8px',
+                  border: '1px solid #fca5a5',
+                  backgroundColor: '#ffffff',
+                  color: '#b91c1c',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
           {/* Macro Overview Card */}
           <div
             style={{
@@ -208,10 +316,10 @@ export default function BudgetsPage() {
                       color: '#2d62ff'
                     }}
                   >
-                    October 2026 Cycle
+                    {formatCycleLabel(activeMonth)}
                   </span>
                   <span style={{ fontSize: '0.8rem', color: '#575783', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <Clock size={13} /> 6 days remaining
+                    <Clock size={13} /> Live PostgreSQL Telemetry
                   </span>
                 </div>
                 <h3 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#181824', margin: 0, fontFamily: 'var(--font-display)' }}>
@@ -220,9 +328,11 @@ export default function BudgetsPage() {
               </div>
 
               <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: '0.8rem', color: '#575783' }}>Configured Macro Ceiling</div>
+                <div style={{ fontSize: '0.8rem', color: '#575783' }}>
+                  {overallBudget ? 'Overall Monthly Budget Cap' : 'Total Policy Ceilings'}
+                </div>
                 <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#181824', fontFamily: 'var(--font-display)' }}>
-                  {formatUSD(totalMonthlyCap)}
+                  {formatUSD(macroCap)}
                 </div>
               </div>
             </div>
@@ -231,10 +341,10 @@ export default function BudgetsPage() {
             <div style={{ marginBottom: '16px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '8px' }}>
                 <span style={{ color: '#181824', fontWeight: 600 }}>
-                  MTD Actual Spend: <strong style={{ color: '#2d62ff' }}>{formatUSD(totalCurrentSpend)}</strong>
+                  MTD Actual Spend: <strong style={{ color: '#2d62ff' }}>{formatUSD(macroSpend)}</strong>
                 </span>
                 <span style={{ color: '#575783', fontWeight: 600 }}>
-                  {overallUtilization}% consumed ({formatUSD(remainingBudget)} buffer remaining)
+                  {macroUtilization}% consumed ({formatUSD(remainingBudget)} buffer remaining)
                 </span>
               </div>
               <div
@@ -249,8 +359,8 @@ export default function BudgetsPage() {
                 <div
                   style={{
                     height: '100%',
-                    width: `${Math.min(100, overallUtilization)}%`,
-                    backgroundColor: Number(overallUtilization) > 90 ? '#ef4444' : Number(overallUtilization) > 80 ? '#f59e0b' : '#2d62ff',
+                    width: `${Math.min(100, macroUtilization)}%`,
+                    backgroundColor: Number(macroUtilization) > 90 ? '#ef4444' : Number(macroUtilization) > 80 ? '#f59e0b' : '#2d62ff',
                     borderRadius: '9999px',
                     transition: 'width 0.6s ease'
                   }}
@@ -269,15 +379,22 @@ export default function BudgetsPage() {
               }}
             >
               <div>
-                <div style={{ fontSize: '0.78rem', color: '#575783' }}>Burn Velocity</div>
+                <div style={{ fontSize: '0.78rem', color: '#575783' }}>Combined Policy Ceilings</div>
                 <div style={{ fontSize: '1rem', fontWeight: 700, color: '#181824', marginTop: '2px' }}>
-                  $1,714.00 / day
+                  {formatUSD(budgetSummary.totalBudget || 0)}
                 </div>
               </div>
               <div>
                 <div style={{ fontSize: '0.78rem', color: '#575783' }}>Projected Month-End Spend</div>
-                <div style={{ fontSize: '1rem', fontWeight: 700, color: '#10b981', marginTop: '2px' }}>
-                  $47,600.00 (within cap)
+                <div
+                  style={{
+                    fontSize: '1rem',
+                    fontWeight: 700,
+                    color: macroProjected > macroCap && macroCap > 0 ? '#ef4444' : '#10b981',
+                    marginTop: '2px'
+                  }}
+                >
+                  {formatUSD(macroProjected)} {macroCap > 0 ? (macroProjected <= macroCap ? '(within cap)' : '(exceeds cap)') : ''}
                 </div>
               </div>
               <div>
@@ -287,9 +404,9 @@ export default function BudgetsPage() {
                 </div>
               </div>
               <div>
-                <div style={{ fontSize: '0.78rem', color: '#575783' }}>Alert Dispatch Delivery</div>
+                <div style={{ fontSize: '0.78rem', color: '#575783' }}>Last Telemetry Sync</div>
                 <div style={{ fontSize: '1rem', fontWeight: 700, color: '#2d62ff', marginTop: '2px' }}>
-                  Slack & PagerDuty Live
+                  {overallBudget?.lastUpdated || budgets[0]?.lastUpdated || 'Live (Neon)'}
                 </div>
               </div>
             </div>
@@ -307,11 +424,25 @@ export default function BudgetsPage() {
               <div style={{ gridColumn: '1 / -1', padding: '40px', textAlign: 'center', color: '#575783' }}>
                 <RefreshCw size={20} className="spin-animation" /> Loading budget policies...
               </div>
+            ) : budgets.length === 0 ? (
+              <div
+                style={{
+                  gridColumn: '1 / -1',
+                  padding: '48px 24px',
+                  textAlign: 'center',
+                  backgroundColor: '#ffffff',
+                  border: '1px solid #e0e0eb',
+                  borderRadius: '12px',
+                  color: '#575783'
+                }}
+              >
+                No budget policies configured yet. Click <strong>Create Budget Policy</strong> to add a spending guardrail.
+              </div>
             ) : (
               budgets.map((b) => {
-                const util = ((b.currentSpend / b.cap) * 100).toFixed(1);
-                const isCritical = Number(util) >= b.criticalThreshold;
-                const isWarning = !isCritical && Number(util) >= b.warningThreshold;
+                const util = Number(b.utilization ?? 0).toFixed(1);
+                const isCritical = b.status === 'critical';
+                const isWarning = b.status === 'warning';
 
                 const badgeBg = isCritical ? '#fee2e2' : isWarning ? '#fef3c7' : '#ecfdf5';
                 const badgeColor = isCritical ? '#dc2626' : isWarning ? '#d97706' : '#059669';
@@ -444,22 +575,42 @@ export default function BudgetsPage() {
                         </span>
                       </div>
 
-                      <button
-                        onClick={() => setEditingBudget({ ...b })}
-                        style={{
-                          backgroundColor: 'transparent',
-                          border: 'none',
-                          color: '#2d62ff',
-                          fontSize: '0.78rem',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '4px'
-                        }}
-                      >
-                        <Sliders size={13} /> Edit Thresholds
-                      </button>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <button
+                          onClick={() => setEditingBudget({ ...b })}
+                          style={{
+                            backgroundColor: 'transparent',
+                            border: 'none',
+                            color: '#2d62ff',
+                            fontSize: '0.78rem',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px'
+                          }}
+                        >
+                          <Sliders size={13} /> Edit
+                        </button>
+                        <button
+                          onClick={() => handleDeleteBudget(b)}
+                          disabled={deletingId === b.id}
+                          title="Delete budget policy"
+                          style={{
+                            backgroundColor: 'transparent',
+                            border: 'none',
+                            color: deletingId === b.id ? '#a0a0b0' : '#dc2626',
+                            fontSize: '0.78rem',
+                            fontWeight: 600,
+                            cursor: deletingId === b.id ? 'not-allowed' : 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px'
+                          }}
+                        >
+                          <Trash2 size={13} /> Delete
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -529,11 +680,11 @@ export default function BudgetsPage() {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#181824', marginBottom: '6px' }}>
-                    Category
+                    Service Scope
                   </label>
                   <select
-                    value={formCategory}
-                    onChange={(e) => setFormCategory(e.target.value)}
+                    value={formServiceScope}
+                    onChange={(e) => setFormServiceScope(e.target.value)}
                     style={{
                       width: '100%',
                       padding: '8px 12px',
@@ -543,11 +694,12 @@ export default function BudgetsPage() {
                       backgroundColor: '#f8f8fc'
                     }}
                   >
-                    <option value="Compute">Compute</option>
-                    <option value="Databases">Databases</option>
-                    <option value="Storage">Storage</option>
-                    <option value="Networking">Networking</option>
-                    <option value="Staging">Staging</option>
+                    <option value="">Overall (All Services)</option>
+                    {availableServices.map((svc) => (
+                      <option key={svc} value={svc}>
+                        {svc}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -557,6 +709,8 @@ export default function BudgetsPage() {
                   </label>
                   <input
                     type="number"
+                    min="1"
+                    step="any"
                     value={formCap}
                     onChange={(e) => setFormCap(e.target.value)}
                     required
@@ -571,52 +725,17 @@ export default function BudgetsPage() {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#181824', marginBottom: '6px' }}>
-                    Warning Alert (%)
-                  </label>
-                  <input
-                    type="number"
-                    value={formWarning}
-                    onChange={(e) => setFormWarning(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '8px 12px',
-                      borderRadius: '8px',
-                      border: '1px solid #e0e0eb',
-                      fontSize: '0.85rem'
-                    }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#181824', marginBottom: '6px' }}>
-                    Critical Alert (%)
-                  </label>
-                  <input
-                    type="number"
-                    value={formCritical}
-                    onChange={(e) => setFormCritical(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '8px 12px',
-                      borderRadius: '8px',
-                      border: '1px solid #e0e0eb',
-                      fontSize: '0.85rem'
-                    }}
-                  />
-                </div>
-              </div>
-
               <div>
                 <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#181824', marginBottom: '6px' }}>
-                  Slack Channel or Webhook
+                  Warning Alert (% of Cap)
                 </label>
                 <input
-                  type="text"
-                  placeholder="#cloud-alerts"
-                  value={formChannel}
-                  onChange={(e) => setFormChannel(e.target.value)}
+                  type="number"
+                  min="1"
+                  max="100"
+                  value={formWarning}
+                  onChange={(e) => setFormWarning(e.target.value)}
+                  required
                   style={{
                     width: '100%',
                     padding: '8px 12px',
@@ -646,18 +765,19 @@ export default function BudgetsPage() {
                 </button>
                 <button
                   type="submit"
+                  disabled={submitting}
                   style={{
                     padding: '8px 16px',
                     borderRadius: '8px',
                     border: 'none',
-                    backgroundColor: '#2d62ff',
+                    backgroundColor: submitting ? '#94a3b8' : '#2d62ff',
                     color: '#ffffff',
                     fontSize: '0.85rem',
                     fontWeight: 600,
-                    cursor: 'pointer'
+                    cursor: submitting ? 'not-allowed' : 'pointer'
                   }}
                 >
-                  Save Policy
+                  {submitting ? 'Saving...' : 'Save Policy'}
                 </button>
               </div>
             </form>
@@ -704,14 +824,17 @@ export default function BudgetsPage() {
             <form onSubmit={handleUpdateThresholds} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#181824', marginBottom: '6px' }}>
-                  Warning Threshold (% of Cap)
+                  Monthly Cap (USD)
                 </label>
                 <input
                   type="number"
-                  value={editingBudget.warningThreshold}
+                  min="1"
+                  step="any"
+                  value={editingBudget.cap}
                   onChange={(e) =>
-                    setEditingBudget({ ...editingBudget, warningThreshold: Number(e.target.value) })
+                    setEditingBudget({ ...editingBudget, cap: Number(e.target.value) })
                   }
+                  required
                   style={{
                     width: '100%',
                     padding: '8px 12px',
@@ -724,14 +847,17 @@ export default function BudgetsPage() {
 
               <div>
                 <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#181824', marginBottom: '6px' }}>
-                  Critical Threshold (% of Cap)
+                  Warning Threshold (% of Cap)
                 </label>
                 <input
                   type="number"
-                  value={editingBudget.criticalThreshold}
+                  min="1"
+                  max="100"
+                  value={editingBudget.warningThreshold}
                   onChange={(e) =>
-                    setEditingBudget({ ...editingBudget, criticalThreshold: Number(e.target.value) })
+                    setEditingBudget({ ...editingBudget, warningThreshold: Number(e.target.value) })
                   }
+                  required
                   style={{
                     width: '100%',
                     padding: '8px 12px',
@@ -761,18 +887,19 @@ export default function BudgetsPage() {
                 </button>
                 <button
                   type="submit"
+                  disabled={submitting}
                   style={{
                     padding: '8px 16px',
                     borderRadius: '8px',
                     border: 'none',
-                    backgroundColor: '#181824',
+                    backgroundColor: submitting ? '#94a3b8' : '#181824',
                     color: '#ffffff',
                     fontSize: '0.85rem',
                     fontWeight: 600,
-                    cursor: 'pointer'
+                    cursor: submitting ? 'not-allowed' : 'pointer'
                   }}
                 >
-                  Update Policy
+                  {submitting ? 'Updating...' : 'Update Policy'}
                 </button>
               </div>
             </form>

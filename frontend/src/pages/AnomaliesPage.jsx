@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import AppSidebar from '../components/AppSidebar.jsx';
 import DashboardHeader from '../components/DashboardHeader.jsx';
-import { getAnomalies } from '../services/costRepository.js';
+import { getAnomalies, triggerAnomalyScan, updateAnomalyStatus } from '../services/costRepository.js';
 import { formatUSD } from '../utils/currency.js';
 import {
   AlertOctagon,
@@ -16,37 +16,69 @@ import {
   X,
   RefreshCw,
   Sparkles,
-  Info
+  Info,
+  AlertCircle
 } from 'lucide-react';
 
 export default function AnomaliesPage() {
   const [anomalies, setAnomalies] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [scanning, setScanning] = useState(false);
   const [selectedAccount, setSelectedAccount] = useState('123456789012');
   const [severityFilter, setSeverityFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAnomaly, setSelectedAnomaly] = useState(null);
   const [toastMessage, setToastMessage] = useState('');
+  const requestIdRef = useRef(0);
 
-  const fetchAnomaliesData = async () => {
+  const fetchAnomaliesData = useCallback(async () => {
+    const reqId = ++requestIdRef.current;
     setLoading(true);
+    setError(null);
     try {
       const data = await getAnomalies({
         severity: severityFilter,
         status: statusFilter
       });
+      if (reqId !== requestIdRef.current) return;
       setAnomalies(data);
     } catch (err) {
+      if (reqId !== requestIdRef.current) return;
       console.error('Failed to load anomalies:', err);
+      setError(err.message || 'Unable to load cost anomalies. Please retry.');
     } finally {
-      setLoading(false);
+      if (reqId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
-  };
+  }, [severityFilter, statusFilter, selectedAccount]);
 
   useEffect(() => {
     fetchAnomaliesData();
-  }, [severityFilter, statusFilter]);
+  }, [fetchAnomaliesData]);
+
+  const handleRunScan = async () => {
+    if (scanning) return;
+    setScanning(true);
+    setError(null);
+    try {
+      const scanRes = await triggerAnomalyScan();
+      await fetchAnomaliesData();
+      const latest = await getAnomalies();
+      const nextActive = latest.filter((a) => a.status !== 'resolved' && a.status !== 'ignored').length;
+      window.dispatchEvent(new CustomEvent('cloudlens:anomalies-updated', { detail: { activeCount: nextActive } }));
+      setToastMessage(
+        `Scan complete: ${scanRes?.insertedCount ?? 0} new anomalies detected (${scanRes?.skippedDuplicates ?? 0} existing preserved).`
+      );
+      setTimeout(() => setToastMessage(''), 4000);
+    } catch (err) {
+      setError(err.message || 'Failed to run anomaly scan.');
+    } finally {
+      setScanning(false);
+    }
+  };
 
   const filteredAnomalies = useMemo(() => {
     if (!searchQuery.trim()) return anomalies;
@@ -67,25 +99,46 @@ export default function AnomaliesPage() {
     .filter((a) => a.status !== 'resolved')
     .reduce((acc, curr) => acc + curr.surgeAmount, 0);
 
-  const handleStatusChange = (id, newStatus) => {
-    setAnomalies((prev) =>
-      prev.map((a) => (a.id === id ? { ...a, status: newStatus } : a))
-    );
+  const handleStatusChange = async (id, newStatus) => {
+    const previous = anomalies;
+    const updated = anomalies.map((a) => (a.id === id ? { ...a, status: newStatus } : a));
+    setAnomalies(updated);
     if (selectedAnomaly && selectedAnomaly.id === id) {
       setSelectedAnomaly((prev) => ({ ...prev, status: newStatus }));
     }
-    const statusText = newStatus === 'acknowledged' ? 'acknowledged' : newStatus === 'resolved' ? 'marked as resolved' : newStatus;
-    setToastMessage(`Anomaly alert ${statusText} successfully.`);
-    setTimeout(() => setToastMessage(''), 3000);
+
+    try {
+      await updateAnomalyStatus(id, newStatus);
+      const nextActiveCount = updated.filter((a) => a.status !== 'resolved' && a.status !== 'ignored').length;
+      window.dispatchEvent(new CustomEvent('cloudlens:anomalies-updated', { detail: { activeCount: nextActiveCount } }));
+
+      const statusText = newStatus === 'acknowledged' ? 'acknowledged' : newStatus === 'resolved' ? 'marked as resolved' : newStatus;
+      setToastMessage(`Anomaly alert ${statusText} successfully.`);
+      setTimeout(() => setToastMessage(''), 3000);
+    } catch (err) {
+      setAnomalies(previous);
+      setError(err.message || 'Failed to update anomaly status.');
+    }
   };
 
-  const handleDismiss = (id) => {
-    setAnomalies((prev) => prev.filter((a) => a.id !== id));
+  const handleDismiss = async (id) => {
+    const previous = anomalies;
+    const updated = anomalies.filter((a) => a.id !== id);
+    setAnomalies(updated);
     if (selectedAnomaly && selectedAnomaly.id === id) {
       setSelectedAnomaly(null);
     }
-    setToastMessage('Alert dismissed as false positive.');
-    setTimeout(() => setToastMessage(''), 3000);
+
+    try {
+      await updateAnomalyStatus(id, 'ignored');
+      const nextActiveCount = updated.filter((a) => a.status !== 'resolved' && a.status !== 'ignored').length;
+      window.dispatchEvent(new CustomEvent('cloudlens:anomalies-updated', { detail: { activeCount: nextActiveCount } }));
+      setToastMessage('Alert dismissed as false positive.');
+      setTimeout(() => setToastMessage(''), 3000);
+    } catch (err) {
+      setAnomalies(previous);
+      setError(err.message || 'Failed to dismiss anomaly.');
+    }
   };
 
   return (
@@ -121,6 +174,43 @@ export default function AnomaliesPage() {
             >
               <CheckCircle2 size={16} />
               {toastMessage}
+            </div>
+          )}
+
+          {/* Error Banner with Retry */}
+          {error && (
+            <div
+              style={{
+                backgroundColor: '#fef2f2',
+                border: '1px solid #fecaca',
+                borderRadius: '12px',
+                padding: '16px 20px',
+                marginBottom: '20px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#b91c1c', fontSize: '0.88rem', fontWeight: 600 }}>
+                <AlertCircle size={18} />
+                <span>{error}</span>
+              </div>
+              <button
+                onClick={fetchAnomaliesData}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: '8px',
+                  border: '1px solid #fca5a5',
+                  backgroundColor: '#ffffff',
+                  color: '#b91c1c',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                Retry
+              </button>
             </div>
           )}
 
@@ -291,6 +381,27 @@ export default function AnomaliesPage() {
                 <option value="acknowledged">Acknowledged</option>
                 <option value="resolved">Resolved</option>
               </select>
+
+              <button
+                onClick={handleRunScan}
+                disabled={scanning}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '7px 14px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  backgroundColor: scanning ? '#94a3b8' : '#2d62ff',
+                  color: '#ffffff',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  cursor: scanning ? 'not-allowed' : 'pointer'
+                }}
+              >
+                <Sparkles size={14} />
+                {scanning ? 'Scanning...' : 'Run Anomaly Scan'}
+              </button>
             </div>
 
             <div

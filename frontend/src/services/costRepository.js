@@ -6,8 +6,15 @@ import {
   MOCK_OPTIMIZATION_RECOMMENDATIONS,
   MOCK_REPORTS
 } from '../mocks/costData.js';
+import { fetchOverview, scanOverviewServices } from './api/overviewApi.js';
+import { fetchCosts, fetchCostTrends, fetchCostDimensions } from './api/costsApi.js';
+import { fetchBudgets, createBudget, updateBudget, deleteBudget } from './api/budgetsApi.js';
+import { fetchAnomalies, scanAnomalies, patchAnomalyStatus } from './api/anomaliesApi.js';
+import { fetchRecommendations } from './api/reportsApi.js';
+import { fetchProviders, syncAwsProvider } from './api/providersApi.js';
+import { fetchCurrentUser } from './api/authApi.js';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1';
+const API_BASE = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '/api/v1';
 
 function getHeaders() {
   const token = localStorage.getItem('cloudlens_token');
@@ -18,181 +25,352 @@ function getHeaders() {
 }
 
 /**
- * Fetches executive overview telemetry.
- * Calls live backend /api/v1/overview; falls back to mock if unavailable.
+ * Fetches executive overview telemetry via centralized overviewApi.
+ * Normalizes response for OverviewPage and preserves error propagation for error state.
  */
-export async function getOverviewSummary() {
-  try {
-    const res = await fetch(`${API_BASE}/overview`, {
-      headers: getHeaders()
-    });
-
-    if (res.ok) {
-      const data = await res.json();
-      return {
-        ...MOCK_OVERVIEW_KPIS,
-        ...data,
-        isLive: true
-      };
-    }
-  } catch (err) {
-    console.warn('[CostRepository] Falling back to offline overview mock:', err.message);
-  }
-
-  await new Promise((r) => setTimeout(r, 80));
-  return { ...MOCK_OVERVIEW_KPIS, isLive: false };
+export async function getOverviewSummary(month = null, options = {}) {
+  const data = await fetchOverview(month, options);
+  return {
+    currency: data.currency || 'USD',
+    selectedMonth: data.selectedMonth || null,
+    availableMonths: Array.isArray(data.availableMonths) ? data.availableMonths : [],
+    periodLabel: data.periodLabel || 'November 2026',
+    totalSpend: Number(data.totalSpend ?? 0),
+    previousPeriodSpend: Number(data.previousPeriodSpend ?? 0),
+    percentageChange: Number(data.percentageChange ?? 0),
+    monthlyBudget: Number(data.monthlyBudget ?? 95000),
+    fundsRemaining: Number(data.fundsRemaining ?? 0),
+    budgetUtilization: Number(data.budgetUtilization ?? 0),
+    activeServicesCount: Number(data.activeServicesCount ?? 0),
+    activeAnomaliesCount: Number(data.activeAnomaliesCount ?? 0),
+    uninvestigatedAnomaliesCount: Number(data.uninvestigatedAnomaliesCount ?? 0),
+    potentialSavings: Number(data.potentialSavings ?? 0),
+    forecastEstimate: Number(data.forecastEstimate ?? 0),
+    topServices: Array.isArray(data.topServices) ? data.topServices : [],
+    serviceMonitors: Array.isArray(data.serviceMonitors) ? data.serviceMonitors : [],
+    dailyTrend: Array.isArray(data.dailyTrend) ? data.dailyTrend : [],
+    account: data.account || { accountId: '123456789012', accountName: 'AWS Demo Account', isDemo: true },
+    isDemo: Boolean(data.isDemo),
+    demoBanner: data.demoBanner || null,
+    lastCheckedAt: data.lastCheckedAt || new Date().toISOString(),
+    meta: data.meta || { lifetimeSpend: 0, totalRecords: 0 },
+    isEmpty: Number(data.meta?.totalRecords ?? 0) === 0 && Number(data.totalSpend ?? 0) === 0,
+    isLive: true
+  };
 }
 
 /**
- * Fetches cost records with filters and pagination.
+ * Triggers an on-demand monitoring scan of the user's web services on the backend.
+ */
+export async function triggerServiceScan() {
+  return scanOverviewServices();
+}
+
+/**
+ * Fetches cost records with filters, pagination, and backend-computed summary.
+ * Propagates errors so CostExplorerPage can render an explicit error/retry state.
  */
 export async function getCosts(filters = {}) {
-  try {
-    const params = new URLSearchParams();
-    if (filters.service && filters.service !== 'all') params.append('service', filters.service);
-    if (filters.region && filters.region !== 'all') params.append('region', filters.region);
-    if (filters.environment && filters.environment !== 'all') params.append('environment', filters.environment);
-    if (filters.team && filters.team !== 'all') params.append('team', filters.team);
-    if (filters.page) params.append('page', filters.page);
-    params.append('limit', filters.limit || 50);
+  const body = await fetchCosts({
+    from: filters.from,
+    to: filters.to,
+    service: filters.service,
+    region: filters.region,
+    environment: filters.environment,
+    team: filters.team,
+    page: filters.page || 1,
+    limit: filters.limit || 50
+  });
 
-    const res = await fetch(`${API_BASE}/costs?${params.toString()}`, {
-      headers: getHeaders()
-    });
+  const data = Array.isArray(body.data) ? body.data : [];
+  const pagination = body.pagination || {
+    page: Number(filters.page || 1),
+    limit: Number(filters.limit || 50),
+    total: data.length,
+    totalPages: data.length > 0 ? 1 : 0
+  };
+  const summary = body.summary || {
+    totalAmount: 0,
+    currency: 'USD'
+  };
 
-    if (res.ok) {
-      const body = await res.json();
-      return body.data || [];
-    }
-  } catch (err) {
-    console.warn('[CostRepository] Falling back to offline cost records mock:', err.message);
-  }
-
-  await new Promise((r) => setTimeout(r, 80));
-  let records = [...MOCK_COST_RECORDS];
-  if (filters.service && filters.service !== 'all') {
-    records = records.filter((r) => r.service.toLowerCase().includes(filters.service.toLowerCase()));
-  }
-  if (filters.region && filters.region !== 'all') {
-    records = records.filter((r) => r.region === filters.region);
-  }
-  if (filters.environment && filters.environment !== 'all') {
-    records = records.filter((r) => r.environment === filters.environment);
-  }
-  return records;
+  return { data, pagination, summary };
 }
 
 /**
- * Fetches budgets with live spending from Neon PostgreSQL.
+ * Fetches time-series spend trends (daily or monthly) from the backend.
+ */
+export async function getCostTrends(filters = {}) {
+  const body = await fetchCostTrends({
+    from: filters.from,
+    to: filters.to,
+    granularity: filters.granularity || 'daily'
+  });
+
+  return {
+    currency: body.currency || 'USD',
+    granularity: body.granularity || filters.granularity || 'daily',
+    trends: Array.isArray(body.trends) ? body.trends : []
+  };
+}
+
+/**
+ * Fetches available filter dimensions (services, regions, environments, teams).
+ */
+export async function getCostDimensions() {
+  const body = await fetchCostDimensions();
+  return {
+    services: Array.isArray(body.services) ? body.services : [],
+    regions: Array.isArray(body.regions) ? body.regions : [],
+    environments: Array.isArray(body.environments) ? body.environments : [],
+    teams: Array.isArray(body.teams) ? body.teams : []
+  };
+}
+
+/**
+ * Fetches budgets with live spending and summary from Neon PostgreSQL.
+ * Propagates errors so BudgetsPage can render an explicit error/retry state.
  */
 export async function getBudgets() {
-  try {
-    const res = await fetch(`${API_BASE}/budgets`, {
-      headers: getHeaders()
-    });
-
-    if (res.ok) {
-      const body = await res.json();
-      if (body.data && body.data.length > 0) {
-        return body.data;
-      }
-    }
-  } catch (err) {
-    console.warn('[CostRepository] Falling back to offline budgets mock:', err.message);
-  }
-
-  await new Promise((r) => setTimeout(r, 80));
-  return [...MOCK_BUDGETS];
+  const body = await fetchBudgets();
+  return {
+    budgets: Array.isArray(body.data) ? body.data : [],
+    month: body.month || null,
+    summary: body.summary || { totalBudget: 0, totalSpend: 0 }
+  };
 }
 
 /**
- * Fetches detected cost anomalies.
+ * Creates a new budget policy in PostgreSQL.
+ */
+export async function createBudgetItem(payload) {
+  return createBudget(payload);
+}
+
+/**
+ * Updates an existing budget policy in PostgreSQL.
+ */
+export async function updateBudgetItem(id, payload) {
+  return updateBudget(id, payload);
+}
+
+/**
+ * Deletes an existing budget policy from PostgreSQL.
+ */
+export async function deleteBudgetItem(id) {
+  return deleteBudget(id);
+}
+
+/**
+ * Fetches detected cost anomalies from Neon PostgreSQL.
+ * Propagates errors so AnomaliesPage can render an explicit error/retry state.
  */
 export async function getAnomalies(filters = {}) {
-  try {
-    const params = new URLSearchParams();
-    if (filters.status && filters.status !== 'all') params.append('status', filters.status);
-    if (filters.service && filters.service !== 'all') params.append('service', filters.service);
-
-    const res = await fetch(`${API_BASE}/anomalies?${params.toString()}`, {
-      headers: getHeaders()
-    });
-
-    if (res.ok) {
-      const body = await res.json();
-      if (body.data && body.data.length > 0) {
-        return body.data;
-      }
-    }
-  } catch (err) {
-    console.warn('[CostRepository] Falling back to offline anomalies mock:', err.message);
-  }
-
-  await new Promise((r) => setTimeout(r, 80));
-  let anomalies = [...MOCK_ANOMALIES];
-  if (filters.severity && filters.severity !== 'all') {
-    anomalies = anomalies.filter((a) => a.severity === filters.severity);
-  }
-  if (filters.status && filters.status !== 'all') {
-    anomalies = anomalies.filter((a) => a.status === filters.status);
-  }
-  return anomalies;
+  const body = await fetchAnomalies(filters);
+  return Array.isArray(body.data) ? body.data : [];
 }
 
 /**
- * Fetches cost optimization recommendations.
+ * Triggers a resource-level 30-day baseline anomaly scan on the backend.
+ */
+export async function triggerAnomalyScan() {
+  return scanAnomalies();
+}
+
+/**
+ * Persists anomaly status change to the backend PostgreSQL database.
+ */
+export async function updateAnomalyStatus(id, status) {
+  return patchAnomalyStatus(id, status);
+}
+
+/**
+ * Fetches dynamic cost optimization recommendations computed from Neon PostgreSQL.
+ * Propagates errors so OptimizationPage can render an explicit error/retry state.
  */
 export async function getOptimizationRecommendations(filters = {}) {
-  try {
-    const res = await fetch(`${API_BASE}/recommendations`, {
-      headers: getHeaders()
-    });
+  const body = await fetchRecommendations(filters);
+  return Array.isArray(body.data) ? body.data : [];
+}
 
-    if (res.ok) {
-      const body = await res.json();
-      if (body.data && body.data.length > 0) {
-        return body.data;
+/**
+ * Composes live billing reports from existing backend overview and cost endpoints.
+ * Propagates errors so ReportsPage can render an explicit error/retry state.
+ */
+export async function getReportData(type = 'executiveSummary', month = null) {
+  const overview = await fetchOverview(month);
+
+  if (type === 'executiveSummary') {
+    return {
+      period: overview.periodLabel || 'November 2026',
+      selectedMonth: overview.selectedMonth || month || null,
+      availableMonths: Array.isArray(overview.availableMonths) ? overview.availableMonths : [],
+      totalSpend: Number(overview.totalSpend ?? 0),
+      previousPeriodSpend: Number(overview.previousPeriodSpend ?? 0),
+      percentageChange: Number(overview.percentageChange ?? 0),
+      monthlyBudget: Number(overview.monthlyBudget ?? 0),
+      budgetUtilization: Number(overview.budgetUtilization ?? 0),
+      forecastEndOfMonth: Number(overview.forecastEstimate ?? 0),
+      topServices: Array.isArray(overview.topServices) ? overview.topServices : []
+    };
+  }
+
+  if (type === 'serviceBreakdown') {
+    const monitors = Array.isArray(overview.serviceMonitors) ? overview.serviceMonitors : [];
+    return monitors.map((s) => ({
+      service: s.service,
+      region: 'All Regions',
+      environment: 'All',
+      spend: Number(s.spend ?? 0),
+      lineItems: Number(s.recordCount ?? 0),
+      percentage: Number(s.percentage ?? 0),
+      change: 'N/A'
+    }));
+  }
+
+  if (type === 'teamAllocation') {
+    const targetMonth = overview.selectedMonth || month;
+    let from;
+    let to;
+    if (targetMonth) {
+      const [y, m] = targetMonth.split('-').map(Number);
+      if (y && m) {
+        from = `${y}-${String(m).padStart(2, '0')}-01`;
+        to = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
       }
     }
-  } catch (err) {
-    console.warn('[CostRepository] Falling back to offline recommendations mock:', err.message);
+
+    const dims = await fetchCostDimensions();
+    const teams = Array.isArray(dims.teams) ? dims.teams : [];
+    const teamResults = await Promise.all(
+      teams.map((team) =>
+        fetchCosts({ from, to, team, page: 1, limit: 1 }).then((res) => ({
+          team,
+          spend: Number(res.summary?.totalAmount ?? 0),
+          records: Number(res.pagination?.total ?? 0)
+        }))
+      )
+    );
+
+    const totalTeamSpend = teamResults.reduce((acc, t) => acc + t.spend, 0);
+    return teamResults
+      .sort((a, b) => b.spend - a.spend)
+      .map((t) => ({
+        team: t.team,
+        costCenter: t.team,
+        headcount: t.records,
+        primaryService: 'All AWS Services',
+        spend: t.spend,
+        percentage: totalTeamSpend > 0 ? Math.round((t.spend / totalTeamSpend) * 1000) / 10 : 0
+      }));
   }
 
-  await new Promise((r) => setTimeout(r, 80));
-  let recs = [...MOCK_OPTIMIZATION_RECOMMENDATIONS];
-  if (filters.category && filters.category !== 'all') {
-    recs = recs.filter((r) => r.category.toLowerCase() === filters.category.toLowerCase());
+  if (type === 'dailyTrend') {
+    const trend = Array.isArray(overview.dailyTrend) ? overview.dailyTrend : [];
+    return {
+      periodLabel: overview.periodLabel || 'November 2026',
+      dailyBudget: trend[0]?.budgetDaily || Math.round(Number(overview.monthlyBudget || 0) / 30),
+      days: trend
+    };
   }
-  return recs;
+
+  return overview;
 }
 
 /**
- * Returns billing reports data.
- */
-export async function getReportData(type = 'executiveSummary') {
-  await new Promise((r) => setTimeout(r, 80));
-  if (type === 'executiveSummary') return { ...MOCK_REPORTS.executiveSummary };
-  if (type === 'serviceBreakdown') return [...MOCK_REPORTS.serviceBreakdown];
-  if (type === 'teamAllocation') return [...MOCK_REPORTS.teamAllocation];
-  if (type === 'dailyTrend') return [...MOCK_REPORTS.dailyTrend];
-  return MOCK_REPORTS;
-}
-
-/**
- * Returns connected integrations summary with live record counts.
+ * Fetches connected cloud provider accounts and real billing import history from Neon PostgreSQL.
  */
 export async function getIntegrations() {
+  const body = await fetchProviders();
+  const primary = body.providers?.[0] || {};
+  const imports = Array.isArray(body.imports) ? body.imports : [];
+
   return {
-    provider: 'aws',
-    status: 'connected',
-    accountId: '123456789012',
-    accountName: 'AWS Demo Account',
-    regions: ['us-west-2', 'ap-south-1', 'us-east-1', 'eu-west-1'],
-    dataSource: 'Synthetic AWS Billing Engine',
-    lastSync: 'Just now (Neon PostgreSQL)',
-    recordsIngested: 66427,
-    activeAccounts: 1,
-    uptimePercent: 99.98,
-    isDemo: true
+    provider: primary.code || 'aws',
+    status: primary.status || 'connected',
+    accountId: primary.accountId || '123456789012',
+    accountName: primary.accountName || 'AWS Demo Account',
+    dataSource: primary.name || 'Amazon Web Services (Synthetic Dataset)',
+    lastSync: primary.lastSyncAt
+      ? new Date(primary.lastSyncAt).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
+      : 'Live (Neon PostgreSQL)',
+    recordsIngested: Number(primary.recordCount ?? 0),
+    dateRange: primary.dateRange || { from: null, to: null },
+    activeAccounts: Array.isArray(body.providers) ? body.providers.length : 1,
+    isDemo: Boolean(primary.isDemo ?? true),
+    imports
   };
+}
+
+/**
+ * Triggers a demo dataset sync check via /api/v1/providers/aws/sync.
+ */
+export async function triggerAwsSync() {
+  return syncAwsProvider();
+}
+
+/**
+ * Composes live notifications from Neon PostgreSQL anomalies, budgets, and billing imports.
+ */
+export async function getNotificationsFeed() {
+  const [anomaliesRes, budgetsRes, providersRes] = await Promise.all([
+    fetchAnomalies({}),
+    fetchBudgets(),
+    fetchProviders()
+  ]);
+
+  const items = [];
+
+  const anomalies = Array.isArray(anomaliesRes.data) ? anomaliesRes.data : [];
+  for (const a of anomalies.slice(0, 10)) {
+    items.push({
+      id: `anom_${a.id}`,
+      type: 'anomaly',
+      severity: a.severity || 'high',
+      title: `${a.service} Anomaly: ${a.title || a.ruleId}`,
+      desc: `${a.resourceId || a.region} — +$${Number(a.surgeAmount || 0).toFixed(2)} above baseline on ${a.usageDate}.`,
+      time: a.usageDate || 'Recent',
+      read: a.status === 'resolved' || a.status === 'ignored',
+      link: '/anomalies'
+    });
+  }
+
+  const budgets = Array.isArray(budgetsRes.data) ? budgetsRes.data : [];
+  for (const b of budgets) {
+    if (b.status === 'critical' || b.status === 'warning') {
+      items.push({
+        id: `bud_${b.id}`,
+        type: 'budget',
+        severity: b.status === 'critical' ? 'critical' : 'warning',
+        title: `Budget ${b.status === 'critical' ? 'Breached' : 'Warning'}: ${b.name}`,
+        desc: `${b.utilization}% utilized ($${Number(b.currentSpend || 0).toLocaleString()} of $${Number(b.cap || 0).toLocaleString()}).`,
+        time: b.lastUpdated || 'Active Cycle',
+        read: false,
+        link: '/budgets'
+      });
+    }
+  }
+
+  const imports = Array.isArray(providersRes.imports) ? providersRes.imports : [];
+  for (const imp of imports) {
+    items.push({
+      id: `sync_${imp.id}`,
+      type: 'sync',
+      severity: imp.status === 'failed' ? 'error' : 'info',
+      title: `Billing Import: ${imp.fileName}`,
+      desc: `${Number(imp.records || 0).toLocaleString()} synthetic AWS records ingested into Neon PostgreSQL.`,
+      time: imp.timestamp || 'Completed',
+      read: true,
+      link: '/integrations'
+    });
+  }
+
+  return items;
+}
+
+/**
+ * Fetches authenticated user profile and linked accounts from /api/v1/auth/me.
+ */
+export async function getUserProfile() {
+  return fetchCurrentUser();
 }

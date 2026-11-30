@@ -68,7 +68,7 @@ export default function KPISummaryGrid({ kpis }) {
         </div>
       </div>
 
-      {/* KPI 2: Budget Utilization */}
+      {/* KPI 2: Budget Utilization & Funds Left */}
       <div
         style={{
           backgroundColor: '#ffffff',
@@ -84,10 +84,16 @@ export default function KPISummaryGrid({ kpis }) {
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
             <span style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', color: '#575783', letterSpacing: '0.04em' }}>
-              Budget Utilization
+              Funds Left (Budget)
             </span>
-            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#2d62ff' }}>
-              {kpis.budgetUtilization}% Cap
+            <span
+              style={{
+                fontSize: '0.75rem',
+                fontWeight: 700,
+                color: kpis.budgetUtilization > 90 ? '#dc2626' : '#2d62ff'
+              }}
+            >
+              {kpis.budgetUtilization}% Used
             </span>
           </div>
           <div
@@ -95,11 +101,11 @@ export default function KPISummaryGrid({ kpis }) {
               fontFamily: 'var(--font-display)',
               fontSize: '1.85rem',
               fontWeight: 800,
-              color: '#181824',
+              color: (kpis.fundsRemaining ?? (kpis.monthlyBudget - kpis.totalSpend)) < 0 ? '#dc2626' : '#10b981',
               letterSpacing: '-0.03em'
             }}
           >
-            {formatUSD(kpis.monthlyBudget)}
+            {formatUSD(kpis.fundsRemaining ?? (kpis.monthlyBudget - kpis.totalSpend))}
           </div>
         </div>
 
@@ -116,8 +122,9 @@ export default function KPISummaryGrid({ kpis }) {
               }}
             />
           </div>
-          <div style={{ fontSize: '0.75rem', color: '#575783' }}>
-            {formatUSD(kpis.monthlyBudget - kpis.totalSpend)} remaining cushion
+          <div style={{ fontSize: '0.75rem', color: '#575783', display: 'flex', justifyContent: 'space-between' }}>
+            <span>Spent: <strong style={{ color: '#181824' }}>{formatUSD(kpis.totalSpend)}</strong></span>
+            <span>Cap: <strong style={{ color: '#181824' }}>{formatUSD(kpis.monthlyBudget)}</strong></span>
           </div>
         </div>
       </div>

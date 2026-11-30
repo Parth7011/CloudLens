@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import AppSidebar from '../components/AppSidebar.jsx';
 import DashboardHeader from '../components/DashboardHeader.jsx';
+import { getUserProfile } from '../services/costRepository.js';
+import { getAuthToken } from '../services/apiClient.js';
 import {
   User,
   Building2,
@@ -10,6 +12,18 @@ import {
   Info,
   X,
 } from 'lucide-react';
+
+const PREFS_STORAGE_KEY = 'cloudlens_user_prefs';
+const NOTIF_STORAGE_KEY = 'cloudlens_notif_prefs';
+
+function loadStoredJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 const TABS = [
   { id: 'profile', label: 'Profile', icon: <User size={15} /> },
@@ -123,43 +137,92 @@ export default function SettingsPage() {
   const [selectedAccount, setSelectedAccount] = useState('123456789012');
   const [toast, setToast] = useState('');
 
-  // Profile state
+  // Profile state (populated from GET /api/v1/auth/me when signed in)
   const [profile, setProfile] = useState({
-    fullName: 'Finance Lead',
-    email: 'finance.lead@acmecorp.io',
-    role: 'Cloud Cost Lead',
-    department: 'Engineering Finance',
+    fullName: 'Alex Morgan',
+    email: 'demo@cloudlens.local',
+    role: 'user',
+    department: 'Cloud FinOps',
   });
 
   // Organization state
   const [org, setOrg] = useState({
-    name: 'Acme Corporation',
-    industry: 'Technology',
-    billingEntity: 'Acme Corp LLC',
+    name: 'AWS Demo Account',
+    industry: 'Cloud Infrastructure',
+    billingEntity: 'Synthetic Demo Organization',
     primaryCloud: 'Amazon Web Services',
+    accounts: [{ account_id: '123456789012', account_name: 'AWS Demo Account' }]
   });
 
-  // Preferences state
-  const [prefs, setPrefs] = useState({
-    currency: 'USD',
-    dateRange: '30d',
-    dashboardView: 'overview',
-    numberFormat: 'en',
-  });
+  // Preferences state (persisted in browser localStorage)
+  const [prefs, setPrefs] = useState(() =>
+    loadStoredJson(PREFS_STORAGE_KEY, {
+      currency: 'USD',
+      dateRange: '30d',
+      dashboardView: 'overview',
+      numberFormat: 'en',
+    })
+  );
 
-  // Notification settings state
-  const [notifSettings, setNotifSettings] = useState({
-    budgetAlerts: true,
-    anomalyDetections: true,
-    syncEvents: true,
-    weeklyDigest: false,
-    systemStatus: true,
-    slackWebhook: '',
-  });
+  // Notification settings state (persisted in browser localStorage)
+  const [notifSettings, setNotifSettings] = useState(() =>
+    loadStoredJson(NOTIF_STORAGE_KEY, {
+      budgetAlerts: true,
+      anomalyDetections: true,
+      syncEvents: true,
+      weeklyDigest: false,
+      systemStatus: true,
+      slackWebhook: '',
+    })
+  );
+
+  useEffect(() => {
+    if (!getAuthToken()) return;
+    let cancelled = false;
+    getUserProfile()
+      .then((res) => {
+        if (cancelled || !res?.user) return;
+        setProfile((prev) => ({
+          ...prev,
+          fullName: res.user.displayName || prev.fullName,
+          email: res.user.email || prev.email,
+          role: res.user.role || prev.role
+        }));
+        if (Array.isArray(res.cloudAccounts) && res.cloudAccounts.length > 0) {
+          setOrg((prev) => ({
+            ...prev,
+            name: res.cloudAccounts[0].account_name || prev.name,
+            accounts: res.cloudAccounts
+          }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const showToast = (msg) => {
     setToast(msg);
     setTimeout(() => setToast(''), 3000);
+  };
+
+  const savePrefsLocally = () => {
+    try {
+      localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    } catch {
+      // ignore
+    }
+    showToast('Preferences saved locally in browser storage (no server settings endpoint).');
+  };
+
+  const saveNotifsLocally = () => {
+    try {
+      localStorage.setItem(NOTIF_STORAGE_KEY, JSON.stringify(notifSettings));
+    } catch {
+      // ignore
+    }
+    showToast('Notification preferences saved locally in browser storage.');
   };
 
   return (
@@ -168,7 +231,7 @@ export default function SettingsPage() {
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, overflowY: 'auto' }}>
         <DashboardHeader
           title="Settings"
-          subtitle="Demo profile and preferences; changes are not saved to a server"
+          subtitle="Account profile from /api/v1/auth/me and local browser preferences"
           selectedAccount={selectedAccount}
           onAccountChange={setSelectedAccount}
           onRefresh={() => {}}
@@ -395,11 +458,11 @@ export default function SettingsPage() {
                   }}>
                     <Info size={15} color="#2d62ff" style={{ flexShrink: 0, marginTop: '1px' }} />
                     <p style={{ margin: 0, fontSize: '0.8rem', color: '#2d62ff', fontWeight: 600, lineHeight: '1.5' }}>
-                      Demo only: changes stay in page memory and are not saved to browser storage or a server.
+                      Stored in browser localStorage only (no server-side settings persistence endpoint is configured).
                     </p>
                   </div>
 
-                  <SaveButton onClick={() => showToast('Preferences updated for this demo session only.')} label="Save Preferences" />
+                  <SaveButton onClick={savePrefsLocally} label="Save Preferences" />
                 </div>
               )}
 
@@ -461,7 +524,7 @@ export default function SettingsPage() {
                     />
                   </FieldRow>
                   <div style={{ marginTop: '8px' }}>
-                    <SaveButton onClick={() => showToast('Notification preferences updated for this demo session only.')} label="Save Notification Settings" />
+                    <SaveButton onClick={saveNotifsLocally} label="Save Notification Settings" />
                   </div>
                 </div>
               )}

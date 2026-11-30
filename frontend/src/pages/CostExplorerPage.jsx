@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import AppSidebar from '../components/AppSidebar.jsx';
 import DashboardHeader from '../components/DashboardHeader.jsx';
-import { getCosts } from '../services/costRepository.js';
+import { getCosts, getCostTrends, getCostDimensions, getOverviewSummary } from '../services/costRepository.js';
 import { formatUSD } from '../utils/currency.js';
 import {
   Filter,
@@ -9,90 +9,166 @@ import {
   ArrowUpDown,
   Search,
   Layers,
-  Globe,
-  Server,
   Calendar,
   CheckCircle2,
   RefreshCw,
   ChevronLeft,
   ChevronRight,
   TrendingUp,
-  BarChart3
+  BarChart3,
+  AlertCircle
 } from 'lucide-react';
+
+function getMonthDateRange(monthStr) {
+  if (!monthStr || monthStr === 'all') return { from: undefined, to: undefined };
+  const [y, m] = monthStr.split('-').map(Number);
+  if (!y || !m) return { from: undefined, to: undefined };
+  const from = `${y}-${String(m).padStart(2, '0')}-01`;
+  const to = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
+  return { from, to };
+}
 
 export default function CostExplorerPage() {
   const [costs, setCosts] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, limit: 50, total: 0, totalPages: 1 });
+  const [summary, setSummary] = useState({ totalAmount: 0, currency: 'USD' });
+  const [trends, setTrends] = useState([]);
+  const [dimensions, setDimensions] = useState({ services: [], regions: [], environments: [], teams: [] });
+  const [availableMonths, setAvailableMonths] = useState([]);
+  const [selectedMonth, setSelectedMonth] = useState('');
+  const [metadataReady, setMetadataReady] = useState(false);
+
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [selectedAccount, setSelectedAccount] = useState('123456789012');
   const [serviceFilter, setServiceFilter] = useState('all');
   const [regionFilter, setRegionFilter] = useState('all');
   const [envFilter, setEnvFilter] = useState('all');
+  const [teamFilter, setTeamFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [groupBy, setGroupBy] = useState('none');
   const [sortField, setSortField] = useState('usageDate');
   const [sortOrder, setSortOrder] = useState('desc');
   const [currentPage, setCurrentPage] = useState(1);
   const [exportNotice, setExportNotice] = useState(false);
-  const pageSize = 8;
+  const pageSize = 50;
+  const requestIdRef = useRef(0);
 
-  const fetchData = async () => {
-    setLoading(true);
-    try {
-      const data = await getCosts({
-        service: serviceFilter,
-        region: regionFilter,
-        environment: envFilter
-      });
-      setCosts(data);
-    } catch (err) {
-      console.error('Failed to load cost data:', err);
-    } finally {
-      setLoading(false);
+  // Load filter dimensions and available billing months once on mount
+  useEffect(() => {
+    let cancelled = false;
+    async function loadMetadata() {
+      try {
+        const [dims, overview] = await Promise.all([
+          getCostDimensions(),
+          getOverviewSummary().catch(() => null)
+        ]);
+        if (cancelled) return;
+        setDimensions(dims);
+        const months = Array.isArray(overview?.availableMonths) ? overview.availableMonths : [];
+        setAvailableMonths(months);
+        if (overview?.selectedMonth) {
+          setSelectedMonth(overview.selectedMonth);
+        } else if (months.length > 0) {
+          setSelectedMonth(months[0].value);
+        } else {
+          setSelectedMonth('all');
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setSelectedMonth('all');
+        }
+      } finally {
+        if (!cancelled) {
+          setMetadataReady(true);
+        }
+      }
     }
-  };
+    loadMetadata();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const fetchData = useCallback(async () => {
+    if (!metadataReady) return;
+    const reqId = ++requestIdRef.current;
+    setLoading(true);
+    setError(null);
+
+    try {
+      const { from, to } = getMonthDateRange(selectedMonth);
+      const granularity = selectedMonth === 'all' ? 'monthly' : 'daily';
+
+      const [costsRes, trendsRes] = await Promise.all([
+        getCosts({
+          from,
+          to,
+          service: serviceFilter,
+          region: regionFilter,
+          environment: envFilter,
+          team: teamFilter,
+          page: currentPage,
+          limit: pageSize
+        }),
+        getCostTrends({
+          from,
+          to,
+          granularity
+        })
+      ]);
+
+      if (reqId !== requestIdRef.current) return;
+
+      setCosts(costsRes.data);
+      setPagination(costsRes.pagination);
+      setSummary(costsRes.summary);
+      setTrends(trendsRes.trends);
+    } catch (err) {
+      if (reqId !== requestIdRef.current) return;
+      console.error('Failed to load cost data:', err);
+      setError(err.message || 'Unable to load cost explorer telemetry. Please retry.');
+    } finally {
+      if (reqId === requestIdRef.current) {
+        setLoading(false);
+      }
+    }
+  }, [metadataReady, selectedMonth, serviceFilter, regionFilter, envFilter, teamFilter, currentPage, selectedAccount]);
 
   useEffect(() => {
     fetchData();
-    setCurrentPage(1);
-  }, [serviceFilter, regionFilter, envFilter]);
+  }, [fetchData]);
 
-  // Client-side text search and sorting
-  const filteredAndSortedRecords = useMemo(() => {
+  // Client-side search & sort on the current server-paginated page (backend does not implement search/sortBy)
+  const displayedRecords = useMemo(() => {
     let list = [...costs];
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       list = list.filter(
         (r) =>
-          r.service.toLowerCase().includes(q) ||
-          r.region.toLowerCase().includes(q) ||
-          r.environment.toLowerCase().includes(q) ||
-          r.accountId.includes(q)
+          (r.service || '').toLowerCase().includes(q) ||
+          (r.region || '').toLowerCase().includes(q) ||
+          (r.environment || '').toLowerCase().includes(q) ||
+          (r.team || '').toLowerCase().includes(q) ||
+          (r.resourceId || '').toLowerCase().includes(q) ||
+          (r.accountId || '').includes(q)
       );
     }
 
     list.sort((a, b) => {
-      let valA = a[sortField];
-      let valB = b[sortField];
-      if (typeof valA === 'string') {
+      const valA = a[sortField] ?? '';
+      const valB = b[sortField] ?? '';
+      if (typeof valA === 'string' && typeof valB === 'string') {
         return sortOrder === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
       }
-      return sortOrder === 'asc' ? valA - valB : valB - valA;
+      return sortOrder === 'asc' ? Number(valA) - Number(valB) : Number(valB) - Number(valA);
     });
 
     return list;
   }, [costs, searchQuery, sortField, sortOrder]);
 
-  const totalFilteredSpend = useMemo(() => {
-    return filteredAndSortedRecords.reduce((acc, curr) => acc + curr.amount, 0);
-  }, [filteredAndSortedRecords]);
-
-  // Pagination
-  const totalPages = Math.ceil(filteredAndSortedRecords.length / pageSize) || 1;
-  const paginatedRecords = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredAndSortedRecords.slice(start, start + pageSize);
-  }, [filteredAndSortedRecords, currentPage, pageSize]);
+  const totalFilteredSpend = Number(summary.totalAmount || 0);
+  const totalPages = Math.max(1, Number(pagination.totalPages || 1));
 
   const handleSort = (field) => {
     if (sortField === field) {
@@ -104,9 +180,9 @@ export default function CostExplorerPage() {
   };
 
   const handleExportCSV = () => {
-    if (!filteredAndSortedRecords.length) return;
-    const headers = ['ID', 'Date', 'Provider', 'Account ID', 'Service', 'Region', 'Environment', 'Cost Type', 'Amount (USD)'];
-    const rows = filteredAndSortedRecords.map((r) => [
+    if (!displayedRecords.length) return;
+    const headers = ['ID', 'Date', 'Provider', 'Account ID', 'Service', 'Region', 'Environment', 'Team', 'Cost Type', 'Amount (USD)'];
+    const rows = displayedRecords.map((r) => [
       r.id,
       r.usageDate,
       r.provider,
@@ -114,8 +190,9 @@ export default function CostExplorerPage() {
       `"${r.service}"`,
       r.region,
       r.environment,
+      r.team || '',
       r.costType,
-      r.amount.toFixed(2)
+      Number(r.amount || 0).toFixed(2)
     ]);
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
     const encodedUri = encodeURI(csvContent);
@@ -134,19 +211,37 @@ export default function CostExplorerPage() {
     setServiceFilter('all');
     setRegionFilter('all');
     setEnvFilter('all');
+    setTeamFilter('all');
     setSearchQuery('');
-    setGroupBy('none');
+    setCurrentPage(1);
+    if (availableMonths.length > 0) {
+      setSelectedMonth(availableMonths[0].value);
+    } else {
+      setSelectedMonth('all');
+    }
   };
 
-  // Aggregated data for visualizer chart
+  // Aggregated data for visualizer chart directly from /api/v1/costs/trends
   const chartData = useMemo(() => {
-    const map = {};
-    filteredAndSortedRecords.forEach((r) => {
-      const dateKey = r.usageDate.slice(5); // "10-20"
-      map[dateKey] = (map[dateKey] || 0) + r.amount;
+    return trends.map((t) => {
+      const amount =
+        serviceFilter !== 'all'
+          ? Number(t.byService?.[serviceFilter] ?? 0)
+          : Number(t.total ?? 0);
+      const label = selectedMonth === 'all' ? t.period : String(t.period).slice(5);
+      return {
+        period: t.period,
+        date: label,
+        amount
+      };
     });
-    return Object.entries(map).map(([date, amount]) => ({ date, amount })).sort((a, b) => a.date.localeCompare(b.date));
-  }, [filteredAndSortedRecords]);
+  }, [trends, serviceFilter, selectedMonth]);
+
+  const trendBucketAverage = useMemo(() => {
+    if (!chartData.length) return 0;
+    const sum = chartData.reduce((acc, d) => acc + d.amount, 0);
+    return sum / chartData.length;
+  }, [chartData]);
 
   const maxChartVal = chartData.length ? Math.max(...chartData.map((d) => d.amount), 100) : 100;
 
@@ -164,6 +259,43 @@ export default function CostExplorerPage() {
         />
 
         <main style={{ padding: '24px 28px', maxWidth: '1440px', width: '100%', margin: '0 auto' }}>
+          {/* Error Banner with Retry */}
+          {error && (
+            <div
+              style={{
+                backgroundColor: '#fef2f2',
+                border: '1px solid #fecaca',
+                borderRadius: '12px',
+                padding: '16px 20px',
+                marginBottom: '20px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#b91c1c', fontSize: '0.88rem', fontWeight: 600 }}>
+                <AlertCircle size={18} />
+                <span>{error}</span>
+              </div>
+              <button
+                onClick={fetchData}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: '8px',
+                  border: '1px solid #fca5a5',
+                  backgroundColor: '#ffffff',
+                  color: '#b91c1c',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
           {/* Quick Metrics Bar */}
           <div
             style={{
@@ -236,7 +368,7 @@ export default function CostExplorerPage() {
               <div>
                 <div style={{ fontSize: '0.8rem', color: '#575783', fontWeight: 500 }}>Total Matched Records</div>
                 <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#181824', fontFamily: 'var(--font-display)' }}>
-                  {filteredAndSortedRecords.length} items
+                  {Number(pagination.total || 0).toLocaleString()} items
                 </div>
               </div>
             </div>
@@ -268,9 +400,11 @@ export default function CostExplorerPage() {
                 <Layers size={22} />
               </div>
               <div>
-                <div style={{ fontSize: '0.8rem', color: '#575783', fontWeight: 500 }}>Daily Run-Rate Average</div>
+                <div style={{ fontSize: '0.8rem', color: '#575783', fontWeight: 500 }}>
+                  {selectedMonth === 'all' ? 'Monthly Run-Rate Average' : 'Daily Run-Rate Average'}
+                </div>
                 <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#181824', fontFamily: 'var(--font-display)' }}>
-                  {formatUSD(chartData.length ? totalFilteredSpend / chartData.length : 0)}
+                  {formatUSD(trendBucketAverage)}
                 </div>
               </div>
             </div>
@@ -297,10 +431,45 @@ export default function CostExplorerPage() {
                 <Filter size={16} /> Filters:
               </div>
 
+              {/* Billing Month Select */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <Calendar size={14} color="#575783" />
+                <select
+                  aria-label="Billing Period"
+                  value={selectedMonth}
+                  onChange={(e) => {
+                    setSelectedMonth(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  style={{
+                    padding: '7px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid #e0e0eb',
+                    backgroundColor: '#f8f8fc',
+                    color: '#181824',
+                    fontSize: '0.85rem',
+                    fontWeight: 500,
+                    outline: 'none',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {availableMonths.map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                  <option value="all">All Periods</option>
+                </select>
+              </div>
+
               {/* Service Select */}
               <select
+                aria-label="Service Filter"
                 value={serviceFilter}
-                onChange={(e) => setServiceFilter(e.target.value)}
+                onChange={(e) => {
+                  setServiceFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
                 style={{
                   padding: '7px 12px',
                   borderRadius: '8px',
@@ -314,19 +483,21 @@ export default function CostExplorerPage() {
                 }}
               >
                 <option value="all">All Services</option>
-                <option value="ec2">Amazon EC2 (Compute)</option>
-                <option value="rds">Amazon RDS (Database)</option>
-                <option value="s3">Amazon S3 (Storage)</option>
-                <option value="lambda">AWS Lambda (Serverless)</option>
-                <option value="eks">Amazon EKS (Kubernetes)</option>
-                <option value="dynamodb">Amazon DynamoDB</option>
-                <option value="cloudfront">Amazon CloudFront (CDN)</option>
+                {dimensions.services.map((svc) => (
+                  <option key={svc} value={svc}>
+                    {svc}
+                  </option>
+                ))}
               </select>
 
               {/* Region Select */}
               <select
+                aria-label="Region Filter"
                 value={regionFilter}
-                onChange={(e) => setRegionFilter(e.target.value)}
+                onChange={(e) => {
+                  setRegionFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
                 style={{
                   padding: '7px 12px',
                   borderRadius: '8px',
@@ -340,17 +511,21 @@ export default function CostExplorerPage() {
                 }}
               >
                 <option value="all">All Regions</option>
-                <option value="ap-south-1">ap-south-1 (Mumbai)</option>
-                <option value="us-east-1">us-east-1 (N. Virginia)</option>
-                <option value="us-west-2">us-west-2 (Oregon)</option>
-                <option value="eu-west-1">eu-west-1 (Ireland)</option>
-                <option value="global">global (Edge)</option>
+                {dimensions.regions.map((reg) => (
+                  <option key={reg} value={reg}>
+                    {reg}
+                  </option>
+                ))}
               </select>
 
               {/* Environment Select */}
               <select
+                aria-label="Environment Filter"
                 value={envFilter}
-                onChange={(e) => setEnvFilter(e.target.value)}
+                onChange={(e) => {
+                  setEnvFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
                 style={{
                   padding: '7px 12px',
                   borderRadius: '8px',
@@ -364,11 +539,42 @@ export default function CostExplorerPage() {
                 }}
               >
                 <option value="all">All Environments</option>
-                <option value="production">Production</option>
-                <option value="staging">Staging / Dev</option>
+                {dimensions.environments.map((env) => (
+                  <option key={env} value={env}>
+                    {env}
+                  </option>
+                ))}
               </select>
 
-              {(serviceFilter !== 'all' || regionFilter !== 'all' || envFilter !== 'all' || searchQuery) && (
+              {/* Team Select */}
+              <select
+                aria-label="Team Filter"
+                value={teamFilter}
+                onChange={(e) => {
+                  setTeamFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                style={{
+                  padding: '7px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #e0e0eb',
+                  backgroundColor: '#f8f8fc',
+                  color: '#181824',
+                  fontSize: '0.85rem',
+                  fontWeight: 500,
+                  outline: 'none',
+                  cursor: 'pointer'
+                }}
+              >
+                <option value="all">All Teams</option>
+                {dimensions.teams.map((tm) => (
+                  <option key={tm} value={tm}>
+                    {tm}
+                  </option>
+                ))}
+              </select>
+
+              {(serviceFilter !== 'all' || regionFilter !== 'all' || envFilter !== 'all' || teamFilter !== 'all' || searchQuery) && (
                 <button
                   onClick={resetFilters}
                   style={{
@@ -402,12 +608,9 @@ export default function CostExplorerPage() {
                 <Search size={15} color="#575783" />
                 <input
                   type="text"
-                  placeholder="Search service, region..."
+                  placeholder="Filter current page..."
                   value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setCurrentPage(1);
-                  }}
+                  onChange={(e) => setSearchQuery(e.target.value)}
                   style={{
                     border: 'none',
                     background: 'transparent',
@@ -456,15 +659,20 @@ export default function CostExplorerPage() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
               <div>
                 <h3 style={{ fontSize: '1rem', fontWeight: 700, color: '#181824', margin: 0 }}>
-                  Daily Spend Trajectory ({chartData.length} active reporting days)
+                  {selectedMonth === 'all' ? 'Monthly' : 'Daily'} Spend Trajectory ({chartData.length} {selectedMonth === 'all' ? 'months' : 'active reporting days'})
                 </h3>
                 <p style={{ fontSize: '0.8rem', color: '#575783', margin: '3px 0 0' }}>
-                  Aggregated spend totals per date bucket according to active filters
+                  Aggregated spend totals per {selectedMonth === 'all' ? 'month' : 'date'} bucket from backend trends
+                  {serviceFilter !== 'all' ? ` (${serviceFilter})` : ''}
+                  {' '}— account-wide across all regions, environments, and teams
+                  {(regionFilter !== 'all' || envFilter !== 'all' || teamFilter !== 'all')
+                    ? ' (region, environment, and team filters apply to summary KPIs and table below)'
+                    : ''}
                 </p>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: '#575783' }}>
                 <span style={{ display: 'inline-block', width: '10px', height: '10px', borderRadius: '2px', backgroundColor: '#2d62ff' }}></span>
-                Daily Ingested Total
+                {selectedMonth === 'all' ? 'Monthly' : 'Daily'} Ingested Total
               </div>
             </div>
 
@@ -548,7 +756,7 @@ export default function CostExplorerPage() {
                   Granular Billing Line Items
                 </h3>
                 <span style={{ fontSize: '0.8rem', color: '#575783' }}>
-                  Showing {paginatedRecords.length} of {filteredAndSortedRecords.length} records
+                  Showing {displayedRecords.length} of {Number(pagination.total || 0).toLocaleString()} server-matched records • Search and column sort apply to current page
                 </span>
               </div>
 
@@ -614,15 +822,15 @@ export default function CostExplorerPage() {
                         </div>
                       </td>
                     </tr>
-                  ) : paginatedRecords.length === 0 ? (
+                  ) : displayedRecords.length === 0 ? (
                     <tr>
                       <td colSpan="7" style={{ padding: '40px', textAlign: 'center', color: '#575783' }}>
                         No records match the selected filter configuration.
                       </td>
                     </tr>
                   ) : (
-                    paginatedRecords.map((item, idx) => {
-                      const share = totalFilteredSpend > 0 ? ((item.amount / totalFilteredSpend) * 100).toFixed(1) : 0;
+                    displayedRecords.map((item, idx) => {
+                      const share = totalFilteredSpend > 0 ? ((item.amount / totalFilteredSpend) * 100).toFixed(2) : '0.00';
                       return (
                         <tr
                           key={item.id}

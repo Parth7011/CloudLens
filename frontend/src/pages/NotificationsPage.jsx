@@ -1,7 +1,8 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import AppSidebar from '../components/AppSidebar.jsx';
 import DashboardHeader from '../components/DashboardHeader.jsx';
+import { getNotificationsFeed } from '../services/costRepository.js';
 import {
   AlertOctagon,
   AlertTriangle,
@@ -13,18 +14,28 @@ import {
   ArrowRight,
   Info,
   XCircle,
+  AlertCircle
 } from 'lucide-react';
 
-const MOCK_NOTIFICATIONS = [
-  { id: 'n1', type: 'anomaly', severity: 'critical', title: 'Critical Anomaly: EKS Pod Scaler Surge', desc: 'SURGE-DEV-NAMESPACE triggered — +$1,230/day above baseline.', time: '2 min ago', read: false, link: '/anomalies' },
-  { id: 'n2', type: 'budget', severity: 'critical', title: 'Budget Breached: Core Compute Cluster', desc: 'EC2 budget has exceeded 90% threshold ($19,280 of $20,000).', time: '15 min ago', read: false, link: '/budgets' },
-  { id: 'n3', type: 'anomaly', severity: 'high', title: 'High Anomaly: Aurora Multi-AZ Replica Burst', desc: 'UNPLANNED-MULTI-AZ-FAILOVER — +$335/day surge in RDS costs.', time: '3 hours ago', read: false, link: '/anomalies' },
-  { id: 'n4', type: 'sync', severity: 'info', title: 'Sync Completed: AWS CUR 2.0', desc: '28,410 billing records refreshed from ap-south-1 and us-east-1.', time: '1 hour ago', read: false, link: '/integrations' },
-  { id: 'n5', type: 'budget', severity: 'warning', title: 'Budget Warning: Managed Database Services', desc: 'RDS budget at 87% utilization ($10,450 of $12,000).', time: '5 hours ago', read: true, link: '/budgets' },
-  { id: 'n6', type: 'anomaly', severity: 'medium', title: 'Medium Anomaly: S3 Glacier Sync Egress', desc: 'EGRESS-ANOMALY-BACKUP — inter-region transfer cost spike detected.', time: '1 day ago', read: true, link: '/anomalies' },
-  { id: 'n7', type: 'sync', severity: 'error', title: 'Sync Failed: AWS CUR 2.0 (14:04 UTC)', desc: 'Temporary IAM permission error prevented billing data refresh.', time: '3 hours ago', read: true, link: '/integrations' },
-  { id: 'n8', type: 'system', severity: 'info', title: 'CloudLens Platform Status: All Systems Operational', desc: '99.99% uptime recorded for October 2026. No degradation events.', time: '2 days ago', read: true, link: '/overview' },
-];
+const READ_STORAGE_KEY = 'cloudlens_read_notifications';
+const DISMISSED_STORAGE_KEY = 'cloudlens_dismissed_notifications';
+
+function loadIdSet(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? new Set(JSON.parse(raw)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveIdSet(key, set) {
+  try {
+    localStorage.setItem(key, JSON.stringify(Array.from(set)));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 const FILTER_TABS = ['All', 'Unread', 'Budget', 'Anomaly', 'Sync'];
 
@@ -70,9 +81,40 @@ function getLinkLabel(type) {
 }
 
 export default function NotificationsPage() {
-  const [notifications, setNotifications] = useState(MOCK_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [activeFilter, setActiveFilter] = useState('All');
   const [selectedAccount, setSelectedAccount] = useState('123456789012');
+  const requestIdRef = useRef(0);
+
+  const fetchNotifications = useCallback(async () => {
+    const reqId = ++requestIdRef.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const feed = await getNotificationsFeed();
+      if (reqId !== requestIdRef.current) return;
+      const readSet = loadIdSet(READ_STORAGE_KEY);
+      const dismissedSet = loadIdSet(DISMISSED_STORAGE_KEY);
+      const hydrated = feed
+        .filter((n) => !dismissedSet.has(n.id))
+        .map((n) => ({ ...n, read: n.read || readSet.has(n.id) }));
+      setNotifications(hydrated);
+    } catch (err) {
+      if (reqId !== requestIdRef.current) return;
+      console.error('Failed to load notifications:', err);
+      setError(err.message || 'Unable to load notifications from backend telemetry. Please retry.');
+    } finally {
+      if (reqId === requestIdRef.current) {
+        setLoading(false);
+      }
+    }
+  }, [selectedAccount]);
+
+  useEffect(() => {
+    fetchNotifications();
+  }, [fetchNotifications]);
 
   const unreadCount = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
 
@@ -87,14 +129,23 @@ export default function NotificationsPage() {
   }, [notifications, activeFilter]);
 
   const markAllRead = () => {
+    const readSet = loadIdSet(READ_STORAGE_KEY);
+    notifications.forEach((n) => readSet.add(n.id));
+    saveIdSet(READ_STORAGE_KEY, readSet);
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   };
 
   const markRead = (id) => {
-    setNotifications((prev) => prev.map((n) => n.id === id ? { ...n, read: true } : n));
+    const readSet = loadIdSet(READ_STORAGE_KEY);
+    readSet.add(id);
+    saveIdSet(READ_STORAGE_KEY, readSet);
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
   };
 
   const dismiss = (id) => {
+    const dismissedSet = loadIdSet(DISMISSED_STORAGE_KEY);
+    dismissedSet.add(id);
+    saveIdSet(DISMISSED_STORAGE_KEY, dismissedSet);
     setNotifications((prev) => prev.filter((n) => n.id !== id));
   };
 
@@ -104,12 +155,43 @@ export default function NotificationsPage() {
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, overflowY: 'auto' }}>
         <DashboardHeader
           title="Notification Center"
-          subtitle="Sample budget alerts, anomaly discoveries, and sync events (demo only)"
+          subtitle="Live alerts derived from Neon PostgreSQL anomalies, budgets, and billing imports"
           selectedAccount={selectedAccount}
           onAccountChange={setSelectedAccount}
-          onRefresh={() => setNotifications(MOCK_NOTIFICATIONS)}
+          onRefresh={fetchNotifications}
         />
         <main style={{ padding: '24px 28px', maxWidth: '1440px', width: '100%', margin: '0 auto' }}>
+
+          {error && (
+            <div style={{
+              marginBottom: '20px', padding: '14px 18px', borderRadius: '10px',
+              backgroundColor: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c',
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.85rem', fontWeight: 600
+            }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <AlertCircle size={16} /> {error}
+              </span>
+              <button
+                onClick={fetchNotifications}
+                style={{
+                  padding: '5px 12px', borderRadius: '6px', border: '1px solid #fca5a5',
+                  backgroundColor: '#ffffff', color: '#b91c1c', fontWeight: 600, cursor: 'pointer'
+                }}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          {loading && notifications.length === 0 && (
+            <div style={{
+              backgroundColor: '#ffffff', border: '1px solid #e0e0eb', borderRadius: '12px',
+              padding: '40px', textAlign: 'center', color: '#575783', marginBottom: '20px'
+            }}>
+              <RefreshCw size={20} style={{ animation: 'spin 1s linear infinite', display: 'block', margin: '0 auto 10px' }} />
+              Loading live telemetry alerts...
+            </div>
+          )}
 
           {/* Header Row */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>

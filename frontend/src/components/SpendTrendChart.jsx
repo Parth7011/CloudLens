@@ -23,13 +23,19 @@ export default function SpendTrendChart({ dailyTrend }) {
   const paddingX = 40;
   const paddingY = 30;
 
-  const maxSpend = Math.max(...points.map((p) => p.spend), 3000);
-  const minSpend = 800;
+  const rawMax = Math.max(...points.map((p) => p.spend), points[0]?.budgetDaily || 100, 100);
+  const rawMin = Math.min(...points.map((p) => p.spend), 0);
+  const maxSpend = rawMax * 1.1;
+  const minSpend = Math.max(0, rawMin * 0.85);
 
-  const getX = (idx) => paddingX + (idx / (points.length - 1)) * (width - paddingX * 2);
-  const getY = (val) => height - paddingY - ((val - minSpend) / (maxSpend - minSpend)) * (height - paddingY * 2);
+  const getX = (idx) => (points.length <= 1 ? width / 2 : paddingX + (idx / (points.length - 1)) * (width - paddingX * 2));
+  const getY = (val) => {
+    const range = maxSpend - minSpend || 1;
+    return height - paddingY - ((val - minSpend) / range) * (height - paddingY * 2);
+  };
 
-  const budgetY = getY(1610);
+  const dailyBudgetVal = points[0]?.budgetDaily || 2000;
+  const budgetY = getY(dailyBudgetVal);
 
   // Build SVG path
   const pathD = points.reduce((acc, pt, idx) => {

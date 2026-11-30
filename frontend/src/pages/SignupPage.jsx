@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, AlertCircle, ArrowLeft } from 'lucide-react';
+import { registerUser } from '../services/api/authApi.js';
+import { getAuthToken } from '../services/apiClient.js';
 
 export default function SignupPage() {
   const navigate = useNavigate();
@@ -11,6 +13,12 @@ export default function SignupPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (getAuthToken()) {
+      navigate('/overview', { replace: true });
+    }
+  }, [navigate]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -31,24 +39,16 @@ export default function SignupPage() {
 
     setLoading(true);
     try {
-      const res = await fetch('http://localhost:5000/api/v1/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password, displayName: name.trim() })
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        localStorage.setItem('cloudlens_token', data.token);
-        localStorage.setItem('cloudlens_user', JSON.stringify(data.user));
-        navigate('/overview');
-      } else {
-        const errData = await res.json().catch(() => ({}));
-        setError(errData.message || 'Registration failed. Please try again.');
-      }
+      const data = await registerUser(email.trim(), password, name.trim());
+      localStorage.setItem('cloudlens_token', data.token);
+      localStorage.setItem('cloudlens_user', JSON.stringify(data.user));
+      navigate('/overview', { replace: true });
     } catch (err) {
-      localStorage.setItem('cloudlens_user', JSON.stringify({ email, displayName: name.trim() }));
-      navigate('/overview');
+      if (err?.status === 400 || err?.status === 409) {
+        setError(err.message || 'Registration failed. Please check your details.');
+      } else {
+        setError(err?.message || 'Unable to reach authentication server. Please ensure the backend service is running.');
+      }
     } finally {
       setLoading(false);
     }

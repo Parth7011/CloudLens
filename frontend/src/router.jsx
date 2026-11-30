@@ -12,6 +12,7 @@ import ReportsPage from './pages/ReportsPage.jsx';
 import IntegrationsPage from './pages/IntegrationsPage.jsx';
 import NotificationsPage from './pages/NotificationsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
+import ProtectedRoute from './components/ProtectedRoute.jsx';
 
 
 export default function AppRouter() {
@@ -25,21 +26,21 @@ export default function AppRouter() {
       <Route path="/signup" element={<SignupPage />} />
 
       {/* Primary Page 4: Executive Overview Dashboard */}
-      <Route path="/overview" element={<OverviewPage />} />
+      <Route path="/overview" element={<ProtectedRoute><OverviewPage /></ProtectedRoute>} />
       <Route path="/dashboard" element={<Navigate to="/overview" replace />} />
 
       {/* Primary Pages 5, 6, 7: Core FinOps Capabilities */}
-      <Route path="/costs" element={<CostExplorerPage />} />
+      <Route path="/costs" element={<ProtectedRoute><CostExplorerPage /></ProtectedRoute>} />
       <Route path="/cost-explorer" element={<Navigate to="/costs" replace />} />
-      <Route path="/budgets" element={<BudgetsPage />} />
-      <Route path="/anomalies" element={<AnomaliesPage />} />
+      <Route path="/budgets" element={<ProtectedRoute><BudgetsPage /></ProtectedRoute>} />
+      <Route path="/anomalies" element={<ProtectedRoute><AnomaliesPage /></ProtectedRoute>} />
 
       {/* Primary Pages 8–12: Pair 2 Ownership */}
-      <Route path="/optimization" element={<OptimizationPage />} />
-      <Route path="/reports" element={<ReportsPage />} />
-      <Route path="/integrations" element={<IntegrationsPage />} />
-      <Route path="/notifications" element={<NotificationsPage />} />
-      <Route path="/settings" element={<SettingsPage />} />
+      <Route path="/optimization" element={<ProtectedRoute><OptimizationPage /></ProtectedRoute>} />
+      <Route path="/reports" element={<ProtectedRoute><ReportsPage /></ProtectedRoute>} />
+      <Route path="/integrations" element={<ProtectedRoute><IntegrationsPage /></ProtectedRoute>} />
+      <Route path="/notifications" element={<ProtectedRoute><NotificationsPage /></ProtectedRoute>} />
+      <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
 
       {/* Catch-all Fallback */}
       <Route path="*" element={<Navigate to="/" replace />} />

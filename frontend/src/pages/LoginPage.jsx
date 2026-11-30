@@ -1,9 +1,13 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Eye, EyeOff, AlertCircle, ArrowLeft } from 'lucide-react';
+import { loginUser } from '../services/api/authApi.js';
+import { getAuthToken } from '../services/apiClient.js';
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const redirectTarget = location.state?.from || '/overview';
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -11,6 +15,12 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [forgotSent, setForgotSent] = useState(false);
+
+  useEffect(() => {
+    if (getAuthToken()) {
+      navigate('/overview', { replace: true });
+    }
+  }, [navigate]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -31,34 +41,19 @@ export default function LoginPage() {
 
     setLoading(true);
     try {
-      const res = await fetch('http://localhost:5000/api/v1/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password })
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        localStorage.setItem('cloudlens_token', data.token);
-        localStorage.setItem('cloudlens_user', JSON.stringify(data.user));
-        navigate('/overview');
-      } else {
-        const errData = await res.json().catch(() => ({}));
-        setError(errData.message || 'Invalid email or password.');
-      }
+      const data = await loginUser(email.trim(), password);
+      localStorage.setItem('cloudlens_token', data.token);
+      localStorage.setItem('cloudlens_user', JSON.stringify(data.user));
+      navigate(redirectTarget, { replace: true });
     } catch (err) {
-      // Offline fallback: if backend is temporarily paused, allow demo entry
-      localStorage.setItem('cloudlens_user', JSON.stringify({ email: email.trim(), displayName: 'Alex Morgan' }));
-      navigate('/overview');
+      if (err?.status === 401 || err?.status === 400) {
+        setError(err.message || 'Invalid email or password.');
+      } else {
+        setError(err?.message || 'Unable to reach authentication server. Please ensure the backend service is running.');
+      }
     } finally {
       setLoading(false);
     }
-  };
-
-  const fillDemoAccount = () => {
-    setEmail('demo@cloudlens.local');
-    setPassword('DemoCloudLens#2026!');
-    setError('');
   };
 
   return (
@@ -179,31 +174,6 @@ export default function LoginPage() {
           >
             Sign in to access your cloud cost intelligence
           </p>
-          <button
-            type="button"
-            onClick={fillDemoAccount}
-            style={{
-              marginTop: '12px',
-              width: '100%',
-              padding: '8px 12px',
-              borderRadius: '8px',
-              backgroundColor: '#f0f5ff',
-              border: '1px solid #c7d9fe',
-              color: '#2d62ff',
-              fontSize: '0.82rem',
-              fontWeight: 600,
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '6px',
-              transition: 'background-color 0.15s ease'
-            }}
-            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#e0ecff')}
-            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#f0f5ff')}
-          >
-            <span>👤 Demo Account: Alex Morgan (Click to autofill)</span>
-          </button>
         </div>
 
         {error && (

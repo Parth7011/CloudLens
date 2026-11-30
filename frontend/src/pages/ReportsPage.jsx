@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import AppSidebar from '../components/AppSidebar.jsx';
 import DashboardHeader from '../components/DashboardHeader.jsx';
-import { getReportData } from '../services/costRepository.js';
+import { getReportData, getOverviewSummary } from '../services/costRepository.js';
 import { formatUSD } from '../utils/currency.js';
 import {
   FileText,
@@ -273,7 +273,7 @@ function TeamAllocationReport({ data }) {
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
           <thead>
             <tr style={{ backgroundColor: '#f8f8fc', borderBottom: '1px solid #e0e0eb' }}>
-              {['Team', 'Cost Center', 'Headcount', 'Primary Service', 'MTD Spend', '% of Total', 'Allocation'].map((h) => (
+              {['Team', 'Cost Center', 'Records', 'Primary Service', 'MTD Spend', '% of Total', 'Allocation'].map((h) => (
                 <th
                   key={h}
                   style={{
@@ -329,7 +329,7 @@ function TeamAllocationReport({ data }) {
           color: '#575783'
         }}
       >
-        Team cost attribution is based on mock data for demonstration. Real attribution requires tagging policies and cost allocation tags.
+        Team cost attribution is aggregated directly from live PostgreSQL cost_records for the selected billing period.
       </div>
     </div>
   );
@@ -337,28 +337,30 @@ function TeamAllocationReport({ data }) {
 
 // ─── Daily Trend ─────────────────────────────────────────────────────────────
 function DailyTrendReport({ data }) {
-  if (!data || data.length === 0) return null;
+  const days = Array.isArray(data?.days) ? data.days : Array.isArray(data) ? data : [];
+  if (days.length === 0) return null;
 
   const W = 720, H = 240;
   const PAD = { top: 20, right: 20, bottom: 36, left: 60 };
-  const maxSpend = Math.max(...data.map((d) => d.spend));
-  const minSpend = Math.min(...data.map((d) => d.spend)) * 0.9;
-  const budget = 1610;
+  const maxSpend = Math.max(...days.map((d) => d.spend), 1);
+  const minSpend = Math.min(...days.map((d) => d.spend)) * 0.9;
+  const budget = Number(data?.dailyBudget || days[0]?.budgetDaily || 3167);
+  const periodLabel = data?.periodLabel || 'Current Period';
 
-  const xStep = (W - PAD.left - PAD.right) / (data.length - 1);
-  const yRange = maxSpend - minSpend;
+  const xStep = days.length > 1 ? (W - PAD.left - PAD.right) / (days.length - 1) : 0;
+  const yRange = Math.max(1, maxSpend - minSpend);
 
   const toY = (v) => PAD.top + ((maxSpend - v) / yRange) * (H - PAD.top - PAD.bottom);
   const toX = (i) => PAD.left + i * xStep;
 
-  const linePath = data
+  const linePath = days
     .map((d, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)},${toY(d.spend).toFixed(1)}`)
     .join(' ');
 
   const areaPath =
-    `M ${toX(0).toFixed(1)},${toY(data[0].spend).toFixed(1)} ` +
-    data.map((d, i) => `L ${toX(i).toFixed(1)},${toY(d.spend).toFixed(1)}`).join(' ') +
-    ` L ${toX(data.length - 1).toFixed(1)},${H - PAD.bottom} L ${PAD.left},${H - PAD.bottom} Z`;
+    `M ${toX(0).toFixed(1)},${toY(days[0].spend).toFixed(1)} ` +
+    days.map((d, i) => `L ${toX(i).toFixed(1)},${toY(d.spend).toFixed(1)}`).join(' ') +
+    ` L ${toX(days.length - 1).toFixed(1)},${H - PAD.bottom} L ${PAD.left},${H - PAD.bottom} Z`;
 
   const budgetY = toY(budget);
 
@@ -368,7 +370,7 @@ function DailyTrendReport({ data }) {
   return (
     <div style={{ backgroundColor: '#ffffff', border: '1px solid #e0e0eb', borderRadius: '12px', padding: '20px 24px' }}>
       <div style={{ marginBottom: '16px' }}>
-        <h4 style={{ fontSize: '0.9rem', fontWeight: 700, color: '#181824', margin: 0 }}>Daily Spend Trajectory — October 2026</h4>
+        <h4 style={{ fontSize: '0.9rem', fontWeight: 700, color: '#181824', margin: 0 }}>Daily Spend Trajectory — {periodLabel}</h4>
         <div style={{ display: 'flex', gap: '16px', marginTop: '8px', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: '#575783' }}>
             <div style={{ width: '20px', height: '3px', backgroundColor: '#2d62ff', borderRadius: '2px' }} />
@@ -426,8 +428,8 @@ function DailyTrendReport({ data }) {
           <path d={linePath} fill="none" stroke="#2d62ff" strokeWidth="2.5" strokeLinejoin="round" />
 
           {/* X-axis labels (every 4 days) */}
-          {data.map((d, i) => {
-            if (i % 4 !== 0 && i !== data.length - 1) return null;
+          {days.map((d, i) => {
+            if (i % 4 !== 0 && i !== days.length - 1) return null;
             return (
               <text key={i} x={toX(i)} y={H - PAD.bottom + 16} textAnchor="middle" fontSize="10" fill="#575783">
                 {d.date}
@@ -436,7 +438,7 @@ function DailyTrendReport({ data }) {
           })}
 
           {/* Anomaly markers */}
-          {data.map((d, i) =>
+          {days.map((d, i) =>
             d.anomaly ? (
               <g key={`anom-${i}`}>
                 <circle cx={toX(i)} cy={toY(d.spend)} r="5" fill="#dc2626" />
@@ -446,7 +448,7 @@ function DailyTrendReport({ data }) {
           )}
 
           {/* Data points */}
-          {data.map((d, i) => (
+          {days.map((d, i) => (
             !d.anomaly && <circle key={i} cx={toX(i)} cy={toY(d.spend)} r="3" fill="#2d62ff" opacity="0.6" />
           ))}
         </svg>
@@ -459,29 +461,55 @@ function DailyTrendReport({ data }) {
 export default function ReportsPage() {
   const [activeReport, setActiveReport] = useState('executiveSummary');
   const [reportData, setReportData] = useState(null);
+  const [availableMonths, setAvailableMonths] = useState([]);
+  const [selectedMonth, setSelectedMonth] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [exportState, setExportState] = useState('idle'); // idle | loading | success | error
   const [selectedAccount, setSelectedAccount] = useState('123456789012');
+  const requestIdRef = useRef(0);
 
-  const fetchReport = async (type) => {
+  useEffect(() => {
+    let cancelled = false;
+    getOverviewSummary()
+      .then((ov) => {
+        if (cancelled) return;
+        const months = Array.isArray(ov.availableMonths) ? ov.availableMonths : [];
+        setAvailableMonths(months);
+        if (!selectedMonth && ov.selectedMonth) {
+          setSelectedMonth(ov.selectedMonth);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const fetchReport = useCallback(async (type, monthOverride = null) => {
+    const reqId = ++requestIdRef.current;
     setLoading(true);
     setError(null);
     setReportData(null);
     try {
-      const data = await getReportData(type);
+      const targetMonth = monthOverride !== null ? monthOverride : selectedMonth || null;
+      const data = await getReportData(type, targetMonth);
+      if (reqId !== requestIdRef.current) return;
       setReportData(data);
     } catch (err) {
+      if (reqId !== requestIdRef.current) return;
       console.error('Failed to load report:', err);
-      setError('Failed to load report data. Please try again.');
+      setError(err.message || 'Failed to load report data. Please try again.');
     } finally {
-      setLoading(false);
+      if (reqId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
-  };
+  }, [selectedMonth, selectedAccount]);
 
   useEffect(() => {
     fetchReport(activeReport);
-  }, [activeReport]);
+  }, [activeReport, fetchReport]);
 
   const handleExport = () => {
     if (!reportData) return;
@@ -512,13 +540,14 @@ export default function ReportsPage() {
           ];
         } else if (activeReport === 'teamAllocation') {
           csvRows = [
-            ['Team', 'Cost Center', 'Headcount', 'Primary Service', 'Spend', 'Percentage'],
+            ['Team', 'Cost Center', 'Records', 'Primary Service', 'Spend', 'Percentage'],
             ...(reportData || []).map((r) => [r.team, r.costCenter, r.headcount, r.primaryService, r.spend, r.percentage])
           ];
         } else if (activeReport === 'dailyTrend') {
+          const days = Array.isArray(reportData?.days) ? reportData.days : Array.isArray(reportData) ? reportData : [];
           csvRows = [
-            ['Date', 'Spend', 'Anomaly'],
-            ...(reportData || []).map((r) => [r.date, r.spend, r.anomaly ? 'Yes' : 'No'])
+            ['Date', 'Spend', 'Daily Budget', 'Anomaly'],
+            ...days.map((r) => [r.date, r.spend, r.budgetDaily ?? '', r.anomaly ? 'Yes' : 'No'])
           ];
         }
 
@@ -671,10 +700,37 @@ export default function ReportsPage() {
               {activeType && <activeType.icon size={16} color="#2d62ff" />}
               <span style={{ fontSize: '0.88rem', fontWeight: 700, color: '#181824' }}>{activeType?.label}</span>
             </div>
-            <div style={{ fontSize: '0.82rem', color: '#575783' }}>Period: <strong>October 2026</strong></div>
-            <div style={{ fontSize: '0.82rem', color: '#575783' }}>Account: <strong>123456789012 — Production Core</strong></div>
+            <div style={{ fontSize: '0.82rem', color: '#575783', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span>Period:</span>
+              {availableMonths.length > 0 ? (
+                <select
+                  aria-label="Report Billing Period"
+                  value={selectedMonth}
+                  onChange={(e) => setSelectedMonth(e.target.value)}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: '6px',
+                    border: '1px solid #e0e0eb',
+                    backgroundColor: '#f8f8fc',
+                    color: '#181824',
+                    fontSize: '0.82rem',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  {availableMonths.map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <strong>{reportData?.period || reportData?.periodLabel || 'November 2026'}</strong>
+              )}
+            </div>
+            <div style={{ fontSize: '0.82rem', color: '#575783' }}>Account: <strong>123456789012 — AWS Demo Account</strong></div>
             <div style={{ marginLeft: 'auto', fontSize: '0.75rem', color: '#575783', fontStyle: 'italic' }}>
-              Demo data — values are pre-computed mock fixtures
+              Live Neon PostgreSQL telemetry (synthetic AWS dataset)
             </div>
           </div>
 

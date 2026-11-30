@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import AppSidebar from '../components/AppSidebar.jsx';
 import DashboardHeader from '../components/DashboardHeader.jsx';
-import { getIntegrations } from '../services/costRepository.js';
+import { getIntegrations, triggerAwsSync } from '../services/costRepository.js';
 import {
   RefreshCw,
   CheckCircle2,
@@ -17,15 +17,8 @@ import {
   Shield,
   ChevronRight,
   Activity,
+  AlertCircle
 } from 'lucide-react';
-
-const SYNC_HISTORY = [
-  { id: 's1', timestamp: '2026-10-26 17:04 UTC', status: 'success', records: 28410, duration: '1m 12s' },
-  { id: 's2', timestamp: '2026-10-26 16:04 UTC', status: 'success', records: 28380, duration: '1m 08s' },
-  { id: 's3', timestamp: '2026-10-26 15:04 UTC', status: 'success', records: 28350, duration: '1m 15s' },
-  { id: 's4', timestamp: '2026-10-26 14:04 UTC', status: 'failed', records: 0, duration: '0m 42s' },
-  { id: 's5', timestamp: '2026-10-26 13:04 UTC', status: 'success', records: 28290, duration: '1m 10s' },
-];
 
 const COMING_SOON_PROVIDERS = [
   {
@@ -54,34 +47,49 @@ const COMING_SOON_PROVIDERS = [
 export default function IntegrationsPage() {
   const [integration, setIntegration] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [selectedAccount, setSelectedAccount] = useState('123456789012');
   const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState('');
+  const requestIdRef = useRef(0);
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
+    const reqId = ++requestIdRef.current;
     setLoading(true);
+    setError(null);
     try {
       const data = await getIntegrations();
+      if (reqId !== requestIdRef.current) return;
       setIntegration(data);
     } catch (err) {
+      if (reqId !== requestIdRef.current) return;
       console.error('Failed to load integrations:', err);
+      setError(err.message || 'Unable to load provider integration status. Please retry.');
     } finally {
-      setLoading(false);
+      if (reqId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
-  };
+  }, [selectedAccount]);
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [fetchData]);
 
-  const handleSyncNow = () => {
+  const handleSyncNow = async () => {
     if (syncing) return;
     setSyncing(true);
-    setTimeout(() => {
+    setError(null);
+    try {
+      const res = await triggerAwsSync();
+      await fetchData();
+      setToast(res?.message || 'Synthetic dataset check complete. No live AWS API call was performed.');
+      setTimeout(() => setToast(''), 4000);
+    } catch (err) {
+      setError(err.message || 'Failed to check provider sync status.');
+    } finally {
       setSyncing(false);
-      setToast('Demo refresh finished. No AWS sync was performed.');
-      setTimeout(() => setToast(''), 3500);
-    }, 2500);
+    }
   };
 
   const showToast = (msg) => {
@@ -203,37 +211,72 @@ export default function IntegrationsPage() {
             {/* Connection Details Grid */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px', marginBottom: '24px' }}>
               <div style={{ backgroundColor: '#f8f8fc', borderRadius: '10px', padding: '14px 16px' }}>
-                <div style={{ fontSize: '0.75rem', color: '#575783', fontWeight: 600, marginBottom: '4px' }}>Sample Account ID</div>
-                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#181824', fontFamily: 'monospace' }}>123456789012</div>
+                <div style={{ fontSize: '0.75rem', color: '#575783', fontWeight: 600, marginBottom: '4px' }}>Demo Account ID</div>
+                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#181824', fontFamily: 'monospace' }}>
+                  {integration?.accountId || '123456789012'}
+                </div>
               </div>
               <div style={{ backgroundColor: '#f8f8fc', borderRadius: '10px', padding: '14px 16px' }}>
-                <div style={{ fontSize: '0.75rem', color: '#575783', fontWeight: 600, marginBottom: '4px' }}>Active Regions</div>
-                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#181824' }}>ap-south-1, us-east-1, us-west-2</div>
+                <div style={{ fontSize: '0.75rem', color: '#575783', fontWeight: 600, marginBottom: '4px' }}>Coverage Window</div>
+                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#181824' }}>
+                  {integration?.dateRange?.from && integration?.dateRange?.to
+                    ? `${integration.dateRange.from} to ${integration.dateRange.to}`
+                    : '2023-01-01 to 2026-11-30'}
+                </div>
               </div>
               <div style={{ backgroundColor: '#f8f8fc', borderRadius: '10px', padding: '14px 16px' }}>
                 <div style={{ fontSize: '0.75rem', color: '#575783', fontWeight: 600, marginBottom: '4px' }}>Data Source</div>
-                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#181824' }}>CUR 2.0 Billing Export</div>
+                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#181824' }}>
+                  {integration?.dataSource || 'Synthetic AWS Billing Dataset'}
+                </div>
               </div>
               <div style={{ backgroundColor: '#f8f8fc', borderRadius: '10px', padding: '14px 16px' }}>
-                <div style={{ fontSize: '0.75rem', color: '#575783', fontWeight: 600, marginBottom: '4px' }}>Last Sync</div>
-                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#181824' }}>Example: 17:04 UTC</div>
+                <div style={{ fontSize: '0.75rem', color: '#575783', fontWeight: 600, marginBottom: '4px' }}>Last Import</div>
+                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#181824' }}>
+                  {integration?.lastSync || 'Live (Neon PostgreSQL)'}
+                </div>
               </div>
               <div style={{ backgroundColor: '#f8f8fc', borderRadius: '10px', padding: '14px 16px' }}>
                 <div style={{ fontSize: '0.75rem', color: '#575783', fontWeight: 600, marginBottom: '4px' }}>Records Ingested</div>
-                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#181824' }}>28,410 sample rows</div>
+                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#181824' }}>
+                  {loading ? 'Loading...' : `${Number(integration?.recordsIngested || 0).toLocaleString()} rows`}
+                </div>
               </div>
               <div style={{ backgroundColor: '#f8f8fc', borderRadius: '10px', padding: '14px 16px' }}>
-                <div style={{ fontSize: '0.75rem', color: '#575783', fontWeight: 600, marginBottom: '4px' }}>Scope</div>
-                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#181824' }}>14 Accounts · Multi-Region</div>
+                <div style={{ fontSize: '0.75rem', color: '#575783', fontWeight: 600, marginBottom: '4px' }}>Connection Mode</div>
+                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#181824' }}>
+                  Synthetic Demo (Neon PostgreSQL)
+                </div>
               </div>
             </div>
+
+            {error && (
+              <div style={{
+                marginBottom: '20px', padding: '12px 16px', borderRadius: '10px',
+                backgroundColor: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c',
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.85rem', fontWeight: 600
+              }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <AlertCircle size={16} /> {error}
+                </span>
+                <button
+                  onClick={fetchData}
+                  style={{
+                    padding: '4px 12px', borderRadius: '6px', border: '1px solid #fca5a5',
+                    backgroundColor: '#ffffff', color: '#b91c1c', fontWeight: 600, cursor: 'pointer'
+                  }}
+                >
+                  Retry
+                </button>
+              </div>
+            )}
 
             {/* Sync Telemetry Pills */}
             <div style={{ display: 'flex', gap: '10px', marginBottom: '28px', flexWrap: 'wrap' }}>
               {[
-                { icon: <Database size={13} />, text: '28,410 Sample Records', bg: '#eef2ff', color: '#2d62ff' },
-                { icon: <Server size={13} />, text: '14 Demo Accounts', bg: '#dcfce7', color: '#16a34a' },
-                { icon: <Globe size={13} />, text: 'Sample Regions', bg: '#fef3c7', color: '#d97706' },
+                { icon: <Database size={13} />, text: `${Number(integration?.recordsIngested || 0).toLocaleString()} Neon Records`, bg: '#eef2ff', color: '#2d62ff' },
+                { icon: <Server size={13} />, text: `${integration?.activeAccounts || 1} Demo Account`, bg: '#dcfce7', color: '#16a34a' },
+                { icon: <Globe size={13} />, text: '4 AWS Regions', bg: '#fef3c7', color: '#d97706' },
               ].map((pill, i) => (
                 <div key={i} style={{
                   display: 'flex', alignItems: 'center', gap: '6px',
@@ -250,38 +293,46 @@ export default function IntegrationsPage() {
             {/* Sync Job History */}
             <div>
               <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#181824', marginBottom: '12px', fontFamily: 'var(--font-display)' }}>
-                Sample Sync History
+                Billing Import History (Neon PostgreSQL)
               </div>
               <div style={{ border: '1px solid #e0e0eb', borderRadius: '10px', overflow: 'hidden' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.83rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: '#f8f8fc' }}>
-                      {['Timestamp', 'Status', 'Records', 'Duration'].map((h) => (
+                      {['Imported At', 'Status', 'Records', 'Source File'].map((h) => (
                         <th key={h} style={{ padding: '10px 16px', textAlign: 'left', fontWeight: 700, color: '#575783', fontSize: '0.75rem', borderBottom: '1px solid #e0e0eb' }}>{h}</th>
                       ))}
                     </tr>
                   </thead>
                   <tbody>
-                    {SYNC_HISTORY.map((row, i) => (
-                      <tr key={row.id} style={{ backgroundColor: i % 2 === 0 ? '#ffffff' : '#fafafa', borderBottom: i < SYNC_HISTORY.length - 1 ? '1px solid #f0f0f5' : 'none' }}>
-                        <td style={{ padding: '10px 16px', color: '#181824', fontFamily: 'monospace', fontWeight: 600, fontSize: '0.82rem' }}>{row.timestamp}</td>
-                        <td style={{ padding: '10px 16px' }}>
-                          <span style={{
-                            display: 'inline-flex', alignItems: 'center', gap: '5px',
-                            padding: '2px 10px', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: 700,
-                            backgroundColor: row.status === 'success' ? '#dcfce7' : '#fee2e2',
-                            color: row.status === 'success' ? '#16a34a' : '#dc2626',
-                          }}>
-                            {row.status === 'success'
-                              ? <CheckCircle2 size={11} />
-                              : <XCircle size={11} />}
-                            {row.status === 'success' ? 'Success' : 'Failed'}
-                          </span>
+                    {(integration?.imports || []).length === 0 ? (
+                      <tr>
+                        <td colSpan="4" style={{ padding: '24px', textAlign: 'center', color: '#575783' }}>
+                          {loading ? 'Loading billing import history...' : 'No billing imports recorded yet.'}
                         </td>
-                        <td style={{ padding: '10px 16px', color: '#181824', fontWeight: 600 }}>{row.records > 0 ? row.records.toLocaleString() : '—'}</td>
-                        <td style={{ padding: '10px 16px', color: '#575783', fontWeight: 600 }}>{row.duration}</td>
                       </tr>
-                    ))}
+                    ) : (
+                      (integration?.imports || []).map((row, i, arr) => (
+                        <tr key={row.id} style={{ backgroundColor: i % 2 === 0 ? '#ffffff' : '#fafafa', borderBottom: i < arr.length - 1 ? '1px solid #f0f0f5' : 'none' }}>
+                          <td style={{ padding: '10px 16px', color: '#181824', fontFamily: 'monospace', fontWeight: 600, fontSize: '0.82rem' }}>{row.timestamp}</td>
+                          <td style={{ padding: '10px 16px' }}>
+                            <span style={{
+                              display: 'inline-flex', alignItems: 'center', gap: '5px',
+                              padding: '2px 10px', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: 700,
+                              backgroundColor: row.status === 'success' ? '#dcfce7' : '#fee2e2',
+                              color: row.status === 'success' ? '#16a34a' : '#dc2626',
+                            }}>
+                              {row.status === 'success'
+                                ? <CheckCircle2 size={11} />
+                                : <XCircle size={11} />}
+                              {row.status === 'success' ? 'Success' : row.status}
+                            </span>
+                          </td>
+                          <td style={{ padding: '10px 16px', color: '#181824', fontWeight: 600 }}>{Number(row.records || 0).toLocaleString()}</td>
+                          <td style={{ padding: '10px 16px', color: '#575783', fontFamily: 'monospace', fontSize: '0.8rem' }}>{row.fileName}</td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>

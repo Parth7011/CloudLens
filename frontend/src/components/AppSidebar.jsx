@@ -1,5 +1,5 @@
-import React from 'react';
-import { NavLink, Link } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { NavLink, Link, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   BarChart3,
@@ -10,15 +10,17 @@ import {
   Boxes,
   Bell,
   Settings,
-  ChevronRight,
-  ExternalLink
+  LogOut
 } from 'lucide-react';
+import { getAnomalies } from '../services/costRepository.js';
+import { logoutUser } from '../services/api/authApi.js';
+import { clearAuthSession } from '../services/apiClient.js';
 
 const NAV_ITEMS = [
   { path: '/overview', label: 'Overview', icon: LayoutDashboard },
   { path: '/costs', label: 'Cost Explorer', icon: BarChart3 },
   { path: '/budgets', label: 'Budgets', icon: PiggyBank },
-  { path: '/anomalies', label: 'Anomalies', icon: AlertTriangle, badge: '3' },
+  { path: '/anomalies', label: 'Anomalies', icon: AlertTriangle, dynamicBadge: true },
   { path: '/optimization', label: 'Optimization', icon: Sparkles },
   { path: '/reports', label: 'Reports', icon: FileText },
   { path: '/integrations', label: 'Integrations', icon: Boxes },
@@ -27,6 +29,74 @@ const NAV_ITEMS = [
 ];
 
 export default function AppSidebar() {
+  const navigate = useNavigate();
+  const [activeAnomalyCount, setActiveAnomalyCount] = useState(null);
+  const [userInfo, setUserInfo] = useState({ displayName: 'Alex Morgan', email: 'demo@cloudlens.local' });
+
+  const handleLogout = async () => {
+    try {
+      await logoutUser();
+    } catch {
+      // ignore network errors on logout
+    } finally {
+      clearAuthSession();
+      navigate('/login', { replace: true });
+    }
+  };
+
+  const refreshAnomalyCount = async () => {
+    try {
+      const list = await getAnomalies();
+      if (Array.isArray(list)) {
+        const active = list.filter((a) => a.status !== 'resolved').length;
+        setActiveAnomalyCount(active);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem('cloudlens_user');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed?.displayName || parsed?.email) {
+          setUserInfo({
+            displayName: parsed.displayName || parsed.email?.split('@')[0] || 'Alex Morgan',
+            email: parsed.email || 'demo@cloudlens.local'
+          });
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    refreshAnomalyCount();
+
+    const handleAnomalyEvent = (e) => {
+      if (typeof e?.detail?.activeCount === 'number') {
+        setActiveAnomalyCount(e.detail.activeCount);
+      } else {
+        refreshAnomalyCount();
+      }
+    };
+
+    window.addEventListener('cloudlens:anomalies-updated', handleAnomalyEvent);
+    const interval = setInterval(refreshAnomalyCount, 20000);
+    return () => {
+      window.removeEventListener('cloudlens:anomalies-updated', handleAnomalyEvent);
+      clearInterval(interval);
+    };
+  }, []);
+
+  const initials = (userInfo.displayName || 'AM')
+    .split(' ')
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
   return (
     <aside
       style={{
@@ -96,7 +166,7 @@ export default function AppSidebar() {
               letterSpacing: '0.04em'
             }}
           >
-            PROD
+            LIVE
           </span>
         </div>
 
@@ -117,6 +187,7 @@ export default function AppSidebar() {
 
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
+            const badgeValue = item.dynamicBadge && activeAnomalyCount > 0 ? String(activeAnomalyCount) : null;
             return (
               <NavLink
                 key={item.path}
@@ -139,7 +210,7 @@ export default function AppSidebar() {
                   <Icon size={18} />
                   <span>{item.label}</span>
                 </div>
-                {item.badge && (
+                {badgeValue && (
                   <span
                     style={{
                       fontSize: '0.72rem',
@@ -150,7 +221,7 @@ export default function AppSidebar() {
                       borderRadius: '9999px'
                     }}
                   >
-                    {item.badge}
+                    {badgeValue}
                   </span>
                 )}
               </NavLink>
@@ -159,7 +230,7 @@ export default function AppSidebar() {
         </nav>
       </div>
 
-      {/* Bottom Account Indicator & Support */}
+      {/* Bottom Account Indicator */}
       <div style={{ padding: '16px', borderTop: '1px solid #e0e0eb' }}>
         <div
           style={{
@@ -186,16 +257,35 @@ export default function AppSidebar() {
               fontWeight: 700
             }}
           >
-            FL
+            {initials}
           </div>
           <div style={{ overflow: 'hidden', flex: 1 }}>
             <div style={{ fontSize: '0.82rem', fontWeight: 600, color: '#181824', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
-              Cloud Cost Lead
+              {userInfo.displayName}
             </div>
             <div style={{ fontSize: '0.74rem', color: '#575783', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
-              Acme Production
+              {userInfo.email}
             </div>
           </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            title="Sign out"
+            aria-label="Sign out"
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: '#575783',
+              cursor: 'pointer',
+              padding: '4px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: '6px'
+            }}
+          >
+            <LogOut size={16} />
+          </button>
         </div>
       </div>
     </aside>

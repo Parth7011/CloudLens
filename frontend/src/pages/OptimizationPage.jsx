@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import AppSidebar from '../components/AppSidebar.jsx';
 import DashboardHeader from '../components/DashboardHeader.jsx';
 import { getOptimizationRecommendations } from '../services/costRepository.js';
@@ -53,7 +53,10 @@ export default function OptimizationPage() {
   const [selectedRec, setSelectedRec] = useState(null);
   const [toastMessage, setToastMessage] = useState('');
 
-  const fetchData = async () => {
+  const requestIdRef = useRef(0);
+
+  const fetchData = useCallback(async () => {
+    const reqId = ++requestIdRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -62,18 +65,22 @@ export default function OptimizationPage() {
         impact: impactFilter,
         status: statusFilter
       });
+      if (reqId !== requestIdRef.current) return;
       setRecommendations(data);
     } catch (err) {
+      if (reqId !== requestIdRef.current) return;
       console.error('Failed to load optimization recommendations:', err);
-      setError('Failed to load recommendations. Please try again.');
+      setError(err.message || 'Failed to load recommendations. Please try again.');
     } finally {
-      setLoading(false);
+      if (reqId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
-  };
+  }, [categoryFilter, impactFilter, statusFilter, selectedAccount]);
 
   useEffect(() => {
     fetchData();
-  }, [categoryFilter, impactFilter, statusFilter]);
+  }, [fetchData]);
 
   const filteredRecs = useMemo(() => {
     if (!searchQuery.trim()) return recommendations;
