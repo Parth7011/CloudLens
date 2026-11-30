@@ -26,7 +26,7 @@ const REPORT_TYPES = [
 
 // ─── Executive Summary ──────────────────────────────────────────────────────
 function ExecutiveSummaryReport({ data }) {
-  if (!data) return null;
+  if (!data || Array.isArray(data)) return null;
   const { totalSpend, previousPeriodSpend, percentageChange, monthlyBudget, budgetUtilization, forecastEndOfMonth, topServices } = data;
   const remaining = monthlyBudget - totalSpend;
   const isOverForecast = forecastEndOfMonth > monthlyBudget;
@@ -167,14 +167,15 @@ function ServiceBreakdownReport({ data }) {
     }
   };
 
-  const sorted = [...(data || [])].sort((a, b) => {
+  const rows = Array.isArray(data) ? data : [];
+  const sorted = [...rows].sort((a, b) => {
     const va = a[sortField];
     const vb = b[sortField];
     if (typeof va === 'number') return sortDir === 'asc' ? va - vb : vb - va;
-    return sortDir === 'asc' ? String(va).localeCompare(String(vb)) : String(vb).localeCompare(String(va));
+    return sortDir === 'asc' ? String(va ?? '').localeCompare(String(vb ?? '')) : String(vb ?? '').localeCompare(String(va ?? ''));
   });
 
-  const maxSpend = Math.max(...sorted.map((r) => r.spend));
+  const maxSpend = Math.max(...sorted.map((r) => Number(r.spend || 0)), 1);
 
   return (
     <div style={{ backgroundColor: '#ffffff', border: '1px solid #e0e0eb', borderRadius: '12px', overflow: 'hidden' }}>
@@ -293,7 +294,7 @@ function TeamAllocationReport({ data }) {
             </tr>
           </thead>
           <tbody>
-            {(data || []).map((row, i) => (
+            {(Array.isArray(data) ? data : []).map((row, i) => (
               <tr key={i} style={{ borderBottom: '1px solid #f0f0f5' }}>
                 <td style={{ padding: '12px 16px', fontWeight: 600, color: '#181824' }}>{row.team}</td>
                 <td style={{ padding: '12px 16px', color: '#575783' }}>
@@ -617,7 +618,13 @@ export default function ReportsPage() {
                 return (
                   <button
                     key={rt.id}
-                    onClick={() => setActiveReport(rt.id)}
+                    onClick={() => {
+                      if (rt.id === activeReport) return;
+                      setReportData(null);
+                      setError(null);
+                      setLoading(true);
+                      setActiveReport(rt.id);
+                    }}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
