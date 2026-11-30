@@ -4,48 +4,27 @@
 **Rule:** Update this file after every meaningful work session. Never fabricate progress or delete historical entries.
 
 ## Current status
-- **Phase:** Phase 4 Kickoff — Repository restructured into `frontend/` and `backend/` packages; Express modular monolith basic setup initialized
-- **Frontend:** Relocated to `frontend/` (React + Vite operational, 12 integrated routes, mock repository intact)
-- **Backend:** Initialized in `backend/` (Node.js + Express modular monolith, `/api/v1` route prefix, MySQL schema drafted)
-- **Database:** Relational schema defined in `backend/sql/schema.sql` (MySQL 8.0+); connection pool helper configured in `backend/src/shared/database/db.js`
-- **AWS integration:** Not started (realistic mock data isolated in repository layer)
-- **AI:** Explicitly deferred
-- **Current UI:** The existing implementation has a defined visual style; the final product design direction remains unapproved, consistent with the PRD and `AGENTS.md`.
-- **Primary pages planned:** 12
-- **GitHub attribution:** Copilot co-author attribution has been removed from the latest `main` commit; the branch history was rewritten with approval.
-- **Page 1 (Landing Page):** Clean modern SaaS presentation with light theme and interactive calculator
-- **Page 2 (Login):** Complete with client validation, remember me, back-to-home navigation, and session transition
-- **Page 3 (Sign Up):** Complete with account onboarding, validation, back-to-home navigation, and quick access
-- **Page 4 (Overview):** Executive dashboard with KPI summary, daily spend trajectory chart, service breakdown, and anomaly alerts
-- **Page 5 (Cost Explorer):** Multi-dimensional filters, daily run-rate visualizer, sortable/paginated records, and CSV export
-- **Page 6 (Budgets):** Macro spend ceiling, active guardrail cards, progress bars, threshold adjustment, and budget creation
-- **Page 7 (Anomalies):** KPI flags, severity/status filters, triage feed with live status transitions, and root-cause telemetry modal
-- **Pages 8–12:** Optimization, Reports, Integrations, Notifications, and Settings implemented with demo data
-- **Pair 1:** Landing Page (done), Login (done), Sign Up (done), Overview (done), Cost Explorer (done), Budgets (done), Anomalies (done)
-- **Pair 2:** Optimization (done), Reports (done), Integrations (done), Notifications (done), Settings (done)
+> **Note:** From Session 18 (2026-11-15) onward, the active canonical project log is maintained at [PROJECT_LOG.md](../PROJECT_LOG.md) in the repository root. Historical entries in this file (Sessions 1–17) are preserved verbatim below.
+
+- **Phase:** Full V1 Integration Completed (Groups A, B, C, and D) — All 12 frontend routes wired, built, and verified against live Neon PostgreSQL APIs
+- **Frontend:** Located in `frontend/` (React 19 + Vite + JavaScript, 12 routes, `ProtectedRoute` on all 9 dashboard routes, centralized `apiClient.js`).
+- **Backend:** Located in `backend/` (Node.js + Express modular monolith, ES Modules, `pg` driver with SSL for Neon PostgreSQL, running on `PORT=5001` per `backend/.env`; Vite on `5173` proxies `/api` to `http://127.0.0.1:5001`).
+- **Database:** Hosted PostgreSQL on Neon (`long-water-00948358`, branch `production`, `neondb`); `126,548` records in `cost_records` (`66,427` rows Jan 2023–Jun 2024 + `60,121` rows Jan–Nov 2026).
+- **AI:** Explicitly deferred.
 
 ## Current decisions
 - Use React + Vite + JavaScript/JSX; no TypeScript.
-- Existing UI branding and styling (including its typography, palette, and landing-page visuals) describe the current implementation only; the docs still mark product naming and final design direction as undecided, so team approval remains open.
-- Decouple all data access behind `src/services/data/*Repository.js` using `src/mocks/*Data.js`.
-- Use MySQL for the planned backend database; `mysql2` is the proposed direct-SQL option pending team confirmation.
-- Build the frontend first with realistic mock AWS billing data.
-- Plan the backend as a modular monolith using Node.js + Express.
-- AWS is the first provider for later real integration.
-- Use deterministic analytics and rule-based anomalies initially.
-- No AI/LLM integration in the initial scope.
-- Strict Frontend-Only Phase: All business logic, mathematical analytics, SQL aggregations, and forecasting belong strictly to the future backend phase. Frontend code is pure UI presentation and interaction; all metrics and KPIs are consumed from predefined static mock fixtures (`src/mocks/`).
+- Database: Hosted PostgreSQL on Neon (`pg` driver with SSL) — replaced the earlier MySQL 8.0 / `mysql2` plan in Session 18.
+- `backend/.env` sets `PORT=5001` to avoid macOS AirPlay Receiver on port `5000`.
+- Frontend code is pure UI presentation; all business metrics, aggregations, and totals come from backend responses.
 
 ## Current blockers / open decisions
-- Final confirmation on database access tool before Phase 4 (`mysql2` vs Prisma).
-- Browser automation driver issue: Antigravity browser subagent encountered an environment restriction downloading Playwright binaries; manual inspection at `http://localhost:5173/` is available.
+- Browser automation (`DevToolsActivePort` / Playwright) is not available in this environment; manual browser verification at `http://localhost:5173` is required for visual/console confirmation.
+- Group C backend routes (`Integrations`, `Notifications`, `Settings`) remain unmounted stubs.
 
 ## Next actions
-1. **Repository owner:** Confirm GitHub's contributor list reflects the updated commit metadata after it refreshes.
-2. **Integration lead / both pairs:** Verify all 12 routes and primary interactions in the integrated frontend.
-3. **Team:** Confirm the product name and design direction; the existing UI style is implemented but not recorded as approved.
-4. **Team / backend owner:** Confirm the MySQL access approach (`mysql2` vs Prisma) before Phase 4.
-5. **Backend owner:** Begin the Express modular monolith and MySQL schema after frontend sign-off and the database decision.
+1. Perform manual browser verification across all 12 routes at `http://localhost:5173`.
+2. Optional future enhancements: server-side persistence for user settings, notifications, and recommendation status.
 
 ## Session history
 

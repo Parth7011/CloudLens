@@ -4,32 +4,32 @@
 **Rule:** Update this file after every meaningful work session. Never fabricate progress or delete historical entries.
 
 ## Current status
-- **Phase:** Phase 4 Backend Development Completed — Neon PostgreSQL Migration 002 applied, dedicated demo user seeded, 66,427 synthetic records imported, JWT authentication and PostgreSQL analytics APIs operational, and frontend wired end-to-end.
-- **Frontend:** Located in `frontend/` (React + Vite operational, 12 integrated routes, connected to live backend with offline fallback, production build passing).
-- **Backend:** Located in `backend/` (Node.js + Express modular monolith, ES Modules, `pg` driver with SSL for Neon, JWT auth, overview, costs, anomalies, budgets, and recommendations live).
-- **Database:** Hosted PostgreSQL on Neon (`long-water-00948358` on branch `production`); 66,427 records in `cost_records`, 1 dedicated demo user (`Alex Morgan`), 1 connected cloud account (`AWS Demo Account`).
-- **AWS integration:** Completed. Full 18-month historical dataset (Jan 2023 - Jun 2024, $926,159.01 USD) ingested and queryable.
+- **Phase:** Full V1 Integration Completed (Groups A, B, C, and D) — All 12 frontend routes wired, built, and verified against live Neon PostgreSQL APIs
+- **Frontend:** Located in `frontend/` (React 19 + Vite + JavaScript, 12 routes). All authenticated routes (`/overview`, `/costs`, `/budgets`, `/anomalies`, `/optimization`, `/reports`, `/integrations`, `/notifications`, `/settings`) are wrapped in `ProtectedRoute` and communicate through centralized `apiClient.js`, domain API modules (`frontend/src/services/api/*`), and `costRepository.js`. Production build passes (`npm --prefix frontend run build`).
+- **Backend:** Located in `backend/` (Node.js + Express modular monolith, ES Modules, `pg` driver with SSL for Neon, running on `PORT=5001` via `backend/.env`; Vite dev server on `5173` proxies `/api` to `http://127.0.0.1:5001`).
+- **Database:** Hosted PostgreSQL on Neon (`long-water-00948358`, branch `production`, `neondb`); `126,548` records in `cost_records` for demo user `Alex Morgan` (`demo@cloudlens.local`) and `AWS Demo Account` (`123456789012`): `66,427` rows (Jan 2023 – Jun 2024, `$926,159.01`) + `60,121` rows (Jan – Nov 2026, `$872,552.78`), total `$1,798,711.79`.
+- **Integration Status Across All 12 Pages:**
+  - **Public (3):** Landing Page (`/`, untouched), Login (`/login`), Sign Up (`/signup`) — wired to `authApi.js` with post-login redirect.
+  - **Group A (3):** Executive Overview (`/overview`), Cost Explorer (`/costs`), Budgets (`/budgets`) — live PostgreSQL APIs, no mock fallbacks.
+  - **Group B (3):** Anomalies (`/anomalies` + `POST /anomalies/scan`), Optimization (`/optimization` via `/recommendations`), Reports (`/reports` composed from `/overview` + `/costs/dimensions` + `/costs` with CSV export).
+  - **Group C (3):** Integrations (`/integrations` wired to `/api/v1/providers` reading `cloud_accounts` & `billing_imports`), Notifications (`/notifications` derived from live anomalies, budgets, and imports with `localStorage` read/dismiss), Settings (`/settings` reading `/api/v1/auth/me` with `localStorage` preferences).
 - **AI:** Explicitly deferred.
-- **Primary pages planned:** 12 (all 12 frontend pages implemented with mock data, ready for backend API consumption).
-- **Pair 1:** Landing Page (done), Login (done), Sign Up (done), Overview (done), Cost Explorer (done), Budgets (done), Anomalies (done).
-- **Pair 2:** Optimization (done), Reports (done), Integrations (done), Notifications (done), Settings (done).
 
 ## Current decisions
 - Use React + Vite + JavaScript/JSX for frontend; plain JavaScript (ES Modules) for backend. No TypeScript.
-- Database: Hosted PostgreSQL on Neon using `pg` connection pool with SSL (`rejectUnauthorized: false`). Pooled connection string (`DATABASE_URL`) for runtime queries, unpooled direct connection (`DIRECT_URL` / `DATABASE_URL_UNPOOLED`) for DDL migrations.
-- Credentials and environment variables kept in `.env.local` and `backend/.env` (strictly ignored by Git; `.env.example` provided).
+- Database: Hosted PostgreSQL on Neon using `pg` connection pool with SSL (`rejectUnauthorized: false`). Pooled connection string (`DATABASE_URL`) for runtime queries, unpooled direct connection (`DIRECT_URL` / `DATABASE_URL_UNPOOLED`) for DDL migrations. (Replaced earlier MySQL 8.0 / `mysql2` plan in Session 18.)
+- Credentials and environment variables kept in `.env.local` and `backend/.env` (strictly ignored by Git; `.env.example` provided). `backend/.env` sets `PORT=5001` to avoid macOS AirPlay Receiver (`ControlCenter`) on port `5000`.
 - Modular monolith architecture for Express backend: routes, controllers, services, repositories.
-- Strict user-level data isolation via `user_id` foreign keys and unique constraints across all database tables.
+- Strict user-level data isolation via `user_id` foreign keys and parameterized SQL across all database queries.
+- Frontend pages must not perform client-side business calculations; all aggregations, utilization percentages, and totals come from backend responses.
 
 ## Current blockers / open decisions
-- None. Database connection to Neon PostgreSQL verified successfully; migrations applied.
+- **Browser Automation Unavailable in Environment:** Chrome remote debugging (`DevToolsActivePort`) and Playwright/Puppeteer binaries are not active in this environment; manual browser verification in Chrome/Safari at `http://localhost:5173` is required for visual/console confirmation.
+- **Group C Backend Stubs:** `providerRoutes.js`, `notificationRoutes.js`, and `settingRoutes.js` remain unmounted mock stubs pending Group C work.
 
 ## Next actions
-1. Download sample AWS billing CSV (`cloud_cost_usage.csv`) into `backend/sample-data/aws-sample/original/`.
-2. Inspect column structure and date range, then build monthly dataset splitter script.
-3. Implement CSV ingestion engine (file hash validation, idempotency, format detection).
-4. Implement mock AWS Cost Explorer API endpoint (`GET /api/v1/aws/cost-and-usage`).
-5. Implement authentication and user-specific billing/cost REST APIs.
+1. Perform manual browser verification across all 12 routes at `http://localhost:5173` (Chrome DevTools Console & Network inspection, interactive CRUD, and responsive layout check).
+2. Optional future enhancements: add server-side persistence endpoints for user settings, notifications, and recommendation status if required beyond V1.
 
 ## Session history
 
@@ -603,7 +603,32 @@
   - `npm test`: 5/5 backend tests passed.
   - Preflight verification test: DDL executed cleanly, batch insert passed, aggregate queries verified, transaction rolled back safely.
   - Confirmed 0 modifications to `frontend/`.
+### 2026-11-30 (Session 24) — 2026 Synthetic Dataset, Resource-Level Anomaly Detection & Executive Overview Integration (V1)
+- **Scope:** Generated and imported the 2026 synthetic AWS billing dataset (60,121 rows, Jan–Nov 2026, $872,552.78 USD), upgraded anomaly detection to resource-level 30-day baselines across all 8 services, aligned Alex Morgan's overall monthly budget to $95,000, created `API_INTEGRATION_MAP.md`, implemented centralized `apiClient.js` + `frontend/src/services/api/*`, and completed Group A Step 1 (Executive Overview integration).
+- **Files Created/Modified:**
+  - `API_INTEGRATION_MAP.md`: Complete 12-page frontend-to-backend mapping, auth specs, and gap analysis.
+  - `frontend/src/services/apiClient.js`: Centralized fetch wrapper reading `VITE_API_BASE_URL` with JWT Bearer injection and 401 session cleanup.
+  - `frontend/src/services/api/` (`overviewApi.js`, `authApi.js`, `costsApi.js`, `budgetsApi.js`, `anomaliesApi.js`, `reportsApi.js`): Domain API modules.
+  - `frontend/src/services/costRepository.js`: Integrated `getOverviewSummary` and `triggerServiceScan` with `overviewApi.js`.
+  - `frontend/src/pages/OverviewPage.jsx`: Added empty state, error propagation, November 2026 default, historical month selector, and `"SYNTHETIC DEMO DATA – Illustrative AWS billing data, January 2023 – November 2026."` banner.
+  - `backend/src/modules/overview/overviewController.js`: Read-only on anomalies, 30s TTL cache + `Promise.all` optimization, updated `demoBanner` text.
+  - `backend/src/modules/anomalies/anomalyController.js`: Resource-level 30-day baseline detection across all 8 services with `[resource:...]` deduplication.
+  - `backend/data/mock-aws/synthetic/aws_cost_usage_2026.csv` & `DATASET_REPORT_2026.md`: 2026 synthetic dataset.
+- **Endpoints Connected (Executive Overview):**
+  - `GET /api/v1/overview` (default `2026-11`, historical `?month=YYYY-MM`)
+  - `POST /api/v1/overview/scan`
+- **Tests Performed:**
+  - `npm run build` (frontend Vite build): Passed in < 1s with 0 errors.
+  - `npm test` (backend suite): 17/17 tests passing (`api_endpoints.test.js`, `health.test.js`, `readiness_local.test.js`).
+  - Live API verification: `GET /api/v1/overview?refresh=true` returns `2026-11` (`$88,335.93` spend, `$95,000.00` budget, `$6,664.07` remaining); `GET /api/v1/overview?month=2024-06` returns historical `June 2024` (`$58,964.93`).
+- **Known Issues / Remaining Work:**
+  - **Remaining Group A:** Cost Explorer (`/costs`), Budgets (`/budgets`).
+  - **Remaining Group B:** Anomalies (`/anomalies`), Optimization (`/optimization`), Reports (`/reports`).
+  - **Remaining Group C:** Integrations (`/integrations`), Notifications (`/notifications`), Settings (`/settings`) — backend routes are currently unmounted stubs.
+  - **Remaining Group D:** Login (`/login`), Sign Up (`/signup`) route protection & auth redirects.
+
 ### 2026-11-23 (Session 23) — Migration 002, Full Dataset Ingestion, JWT Auth & Frontend Integration
+
 - **Scope:** Applied Migration 002 to live Neon PostgreSQL; seeded dedicated demo user (`Alex Morgan`, `demo@cloudlens.local`) and `AWS Demo Account`; executed full streaming batch ingestion of all 66,427 synthetic billing records ($926,159.01 USD); implemented real bcrypt/JWT authentication and JWT middleware; implemented live analytical domain endpoints (`overview`, `costs`, `anomalies`, `budgets`, `recommendations`); wired frontend data repository and login/signup to the live backend.
 - **Operations Executed:**
   - Applied `002_schema_simplification.sql` via `node backend/database/migrate.js` adding dataset columns and indexes while preserving all strict `NOT NULL` constraints.
@@ -641,6 +666,54 @@
   - Neon database audit query: 66,427 rows, 1 user, 1 cloud account, 1 billing import.
 - **Next Steps:**
   - Ready for final review, presentation to user, and deployment preparation.
+
+### 2026-11-30 (Session 25) — Group A, Phase 2: Cost Explorer & Budgets Integration + Audit
+
+- **Scope:** Connected `CostExplorerPage.jsx` (`/costs`) and `BudgetsPage.jsx` (`/budgets`) to the live Express + Neon PostgreSQL backend via `apiClient.js`, `costsApi.js`, `budgetsApi.js`, and `costRepository.js`, with loading, empty, and error/retry states and stale-request protection.
+- **Files Modified:**
+  - `frontend/src/services/costRepository.js`: Replaced silent mock fallbacks for `getCosts` and `getBudgets` with centralized `costsApi.js` / `budgetsApi.js` calls preserving `{ data, pagination, summary }` and `{ budgets, month, summary }`; added `getCostTrends`, `getCostDimensions`, `createBudgetItem`, `updateBudgetItem`, and `deleteBudgetItem`.
+  - `frontend/src/pages/CostExplorerPage.jsx`: Added Billing Period (`from`/`to`), Service, Region, Environment, and Team filters populated dynamically from `/api/v1/costs/dimensions` and `/api/v1/overview`; wired server-side pagination, backend `summary.totalAmount`, `/api/v1/costs/trends` chart, error banner with Retry, and stale-request guard (`requestIdRef`).
+  - `frontend/src/pages/BudgetsPage.jsx`: Replaced hardcoded fallback math (`50000`, `42850.40`, `October 2026 Cycle`, `$1,714.00 / day`, `$47,600.00`) with backend `month`, `summary`, and budget policy fields; wired Create (`POST`), Edit (`PATCH`), and Delete (`DELETE`) to PostgreSQL with refresh-after-mutation, error/retry banner, and empty state.
+  - `API_INTEGRATION_MAP.md`: Documented Cost Explorer and Budgets integration details and unsupported/non-persisted backend fields.
+  - `PROJECT_LOG.md`: Recorded Session 24.
+- **Tests & Checks Run:**
+  - `npm --prefix frontend run build`: Vite production build succeeded in 793ms with 0 errors.
+  - `npm --prefix backend test`: 18/18 tests passing (`api_endpoints.test.js`, `health.test.js`, `readiness_local.test.js`).
+  - Live API verification against `http://127.0.0.1:5001/api/v1`:
+    - `GET /costs/dimensions`: 8 services, 4 regions, 3 environments (`dev`, `prod`, `staging`), 5 teams.
+    - `GET /costs?from=2026-11-01&to=2026-12-01`: 5,400 records (`$88,335.93`, 108 pages).
+    - `GET /costs?from=2024-06-01&to=2024-07-01`: 3,903 records (`$58,964.93`, 79 pages).
+    - `GET /costs?from=2026-11-01&to=2026-12-01&service=EC2&region=us-east-1&environment=prod&team=Engineering`: 145 records (`$2,031.38`).
+    - `GET /costs/trends?from=2026-11-01&to=2026-12-01&granularity=daily`: 30 daily buckets (`2026-11-01` = `$2,680.07`).
+    - `GET /budgets`: `month: "2026-11"`, 4 policies, `summary: { totalBudget: 143000, totalSpend: 88335.93 }`, overall cap `$95,000`, utilization `93%`, projected `$91,869.37`.
+    - `POST` -> `PATCH` -> `DELETE` `/api/v1/budgets` lifecycle verified and temporary test budget deleted.
+- **Known Limitations:**
+  - Browser DevTools verification could not run in this environment because Chrome remote debugging (`DevToolsActivePort`) was not active.
+  - Remaining pages: Group B (`Anomalies`, `Optimization`, `Reports`), Group C (`Integrations`, `Notifications`, `Settings`), Group D (`Login`, `Sign Up` route guards).
+
+### 2026-11-30 (Session 26) — Groups B, C, D & Full Application Verification
+
+- **Scope:** Completed autonomous integration of Group B (`Anomalies`, `Optimization`, `Reports`), Group C (`Integrations`, `Notifications`, `Settings`), and Group D (`Login`, `Sign Up`, `ProtectedRoute`, `AppSidebar` logout, `apiClient` 401 session expiry redirect), plus end-to-end verification across all 12 routes and Vite proxy.
+- **Files Created/Modified:**
+  - `backend/src/modules/providers/providerController.js` & `backend/src/app.js`: Wired `/api/v1/providers` to real Neon `cloud_accounts`, `billing_imports`, and `cost_records` stats (clearly labeled synthetic AWS dataset).
+  - `frontend/src/services/api/providersApi.js` (created): Centralized `/providers` & `/providers/aws/sync` calls via `apiClient.js`.
+  - `frontend/src/services/apiClient.js`: Added `cloudlens:auth-expired` event dispatch in `clearAuthSession()`.
+  - `frontend/src/components/ProtectedRoute.jsx` (created) & `frontend/src/router.jsx`: Protected all 9 dashboard routes with JWT check and 401 expiry redirect.
+  - `frontend/src/components/AppSidebar.jsx`: Added Sign Out button calling `/api/v1/auth/logout` and clearing session.
+  - `frontend/src/services/costRepository.js`: Integrated `getAnomalies`, `triggerAnomalyScan`, `updateAnomalyStatus`, `getOptimizationRecommendations`, `getReportData` (live `/overview` + `/costs/dimensions` + `/costs` team attribution), `getIntegrations`, `triggerAwsSync`, `getNotificationsFeed`, and `getUserProfile`.
+  - `frontend/src/pages/AnomaliesPage.jsx`, `OptimizationPage.jsx`, `ReportsPage.jsx`: Connected to live backend endpoints, added `Run Anomaly Scan`, billing month selector on Reports, CSV exports, error/retry banners, and stale-request guards.
+  - `frontend/src/pages/IntegrationsPage.jsx`, `NotificationsPage.jsx`, `SettingsPage.jsx`: Replaced hardcoded mock fixtures with live Neon `billing_imports` / derived alerts / `/api/v1/auth/me` profile, with `localStorage` persistence for notification read/dismiss and local preferences.
+  - `frontend/src/pages/LoginPage.jsx` & `SignupPage.jsx`: Migrated to `authApi.js` (`apiClient.js`) with post-login redirect.
+  - `API_INTEGRATION_MAP.md`, `PROJECT_LOG.md`, `docs/PROJECT_LOG.md`: Updated with complete Group A–D status and documented boundaries.
+- **Tests & Checks Run:**
+  - `npm --prefix frontend run build`: Passed in 820ms (1,996 modules transformed, 0 errors).
+  - `npm --prefix backend test`: 18/18 tests passing (`api_endpoints.test.js`, `health.test.js`, `readiness_local.test.js`).
+  - Live Vite Proxy (`http://127.0.0.1:5173/api/v1`) & 12-route verification:
+    - All 12 SPA routes (`/`, `/login`, `/signup`, `/overview`, `/costs`, `/budgets`, `/anomalies`, `/optimization`, `/reports`, `/integrations`, `/notifications`, `/settings`) returned HTTP 200.
+    - `GET /auth/me`, `GET /overview`, `GET /costs`, `GET /costs/dimensions`, `GET/POST/PATCH/DELETE /budgets`, `GET /anomalies` + `POST /anomalies/scan`, `GET /recommendations`, `GET /providers` (`126,548` rows, `2` imports) + `POST /providers/aws/sync`, and `POST /auth/logout` all returned HTTP 200 with expected Neon data.
+- **Known Limitations:**
+  - Browser DevTools UI inspection remains unavailable in this environment (`DevToolsActivePort` / Playwright not present).
+  - Server-side persistence does not exist for recommendation status changes, notification read/dismiss state, or user settings preferences (stored in `localStorage` / UI state).
 
 
 
