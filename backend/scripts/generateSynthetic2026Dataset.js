@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { parseSyntheticCsv } from '../src/modules/billing/syntheticParser.js';
+import { parseSyntheticCsv } from '../services/syntheticParser.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

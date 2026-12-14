@@ -30,17 +30,20 @@ CloudLens/
 │       │   └── costRepository.js    # Normalized data access layer for UI pages
 │       └── router.jsx               # Public & ProtectedRoute definitions
 ├── backend/
+│   ├── config/                      # env.js, db.js (Neon pooled & direct connections)
+│   ├── controllers/                 # Request/response handlers (auth, overview, costs, budgets, anomalies, etc.)
+│   ├── models/                      # PostgreSQL data-access & SQL queries (user, cost, budget, anomaly, provider)
+│   ├── routes/                      # Express /api/v1 routers & centralized routes/index.js
+│   ├── services/                    # CSV ingestion & synthetic dataset parser services
+│   ├── middleware/                  # JWT authMiddleware, errorHandler, notFoundHandler
+│   ├── seeds/                       # Demo user & budget seeder
+│   ├── utils/                       # AppError, request validation helpers
 │   ├── database/migrations/         # PostgreSQL DDL migrations (001, 002, 003)
 │   ├── data/mock-aws/               # Original (2023–2024) & synthetic (2026) AWS billing CSVs + dataset report
 │   ├── scripts/                     # Synthetic 2026 CSV generator & import scripts
-│   ├── src/
-│   │   ├── config/                  # env.js, db.js (Neon pooled & direct connections)
-│   │   ├── middleware/              # JWT authMiddleware, errorHandler, notFoundHandler
-│   │   ├── modules/                 # auth, overview, costs, budgets, anomalies, recommendations, providers, billing, health
-│   │   ├── seeds/                   # Demo user & budget seeder
-│   │   ├── app.js                   # Express app & /api/v1 route mounting
-│   │   └── server.js                # HTTP server entry point
-│   └── tests/                       # Automated backend & Neon integration tests (18 tests)
+│   ├── tests/                       # Automated backend & Neon integration tests (18 tests)
+│   ├── app.js                       # Express app & /api/v1 route mounting
+│   └── server.js                    # HTTP server entry point (0.0.0.0 binding)
 ├── docs/                            # PRD, HLD, LLD, API_SPEC, DATA_MODEL, TESTING_GUIDE, PROJECT_LOG
 ├── API_INTEGRATION_MAP.md           # Complete 12-page frontend-to-backend integration & gap map
 ├── PROJECT_LOG.md                   # Canonical session-by-session engineering log

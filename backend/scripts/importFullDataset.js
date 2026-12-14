@@ -1,8 +1,8 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { getPool } from '../src/config/db.js';
-import { seedDemoUser } from '../src/seeds/seedDemoUser.js';
-import { importBillingCsv } from '../src/modules/billing/billing.service.js';
+import { getPool } from '../config/db.js';
+import { seedDemoUser } from '../seeds/seedDemoUser.js';
+import { importBillingCsv } from '../services/billingService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

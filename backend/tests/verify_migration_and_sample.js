@@ -2,8 +2,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import bcrypt from 'bcryptjs';
-import { getDirectPool } from '../src/config/db.js';
-import { parseSyntheticCsv } from '../src/modules/billing/syntheticParser.js';
+import { getDirectPool } from '../config/db.js';
+import { parseSyntheticCsv } from '../services/syntheticParser.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

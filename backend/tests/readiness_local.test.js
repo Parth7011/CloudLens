@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { parseSyntheticCsv } from '../src/modules/billing/syntheticParser.js';
+import { parseSyntheticCsv } from '../services/syntheticParser.js';
 import {
   SUPPORTED_ANOMALY_SERVICES,
   ANOMALY_DETECTION_CONFIG,
   detectAndPersistAnomalies
-} from '../src/modules/anomalies/anomalyController.js';
-import { alignDemoMonthlyBudget } from '../src/seeds/seedDemoUser.js';
+} from '../controllers/anomalyController.js';
+import { alignDemoMonthlyBudget } from '../seeds/seedDemoUser.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -185,15 +185,15 @@ describe('Phase 3 Local Pre-Import Readiness Verification (Offline)', () => {
 
   test('overviewController does not trigger anomaly detection; explicit refresh routes are wired', () => {
     const overviewSrc = fs.readFileSync(
-      path.resolve(__dirname, '../src/modules/overview/overviewController.js'),
+      path.resolve(__dirname, '../controllers/overviewController.js'),
       'utf8'
     );
     const anomalyCtrlSrc = fs.readFileSync(
-      path.resolve(__dirname, '../src/modules/anomalies/anomalyController.js'),
+      path.resolve(__dirname, '../controllers/anomalyController.js'),
       'utf8'
     );
     const anomalyRoutesSrc = fs.readFileSync(
-      path.resolve(__dirname, '../src/modules/anomalies/anomalyRoutes.js'),
+      path.resolve(__dirname, '../routes/anomalyRoutes.js'),
       'utf8'
     );
 

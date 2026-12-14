@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { app } from '../src/app.js';
+import { app } from '../app.js';
 
 test('CloudLens Backend Foundation & Health Routes', async (t) => {
   let server;
@@ -17,7 +17,7 @@ test('CloudLens Backend Foundation & Health Routes', async (t) => {
 
   t.after(async () => {
     server.close();
-    const { getPool, getDirectPool } = await import('../src/config/db.js');
+    const { getPool, getDirectPool } = await import('../config/db.js');
     const p = getPool();
     if (p) await p.end();
     const dp = getDirectPool();

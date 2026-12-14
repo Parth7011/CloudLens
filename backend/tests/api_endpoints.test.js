@@ -1,8 +1,8 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'http';
-import { app } from '../src/app.js';
-import { getPool } from '../src/config/db.js';
+import { app } from '../app.js';
+import { getPool } from '../config/db.js';
 
 describe('CloudLens Real Backend Endpoints on Neon PostgreSQL', () => {
   let server;
