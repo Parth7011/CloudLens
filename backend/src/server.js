@@ -3,7 +3,7 @@ import { config } from './config/env.js';
 
 let activePort = config.port;
 
-const server = app.listen(activePort, () => {
+const server = app.listen(activePort, '0.0.0.0', () => {
   console.log(`[CloudLens Backend] Running on http://localhost:${activePort}`);
   console.log(`[CloudLens Backend] Environment: ${config.env}`);
   console.log(`[CloudLens Backend] Health check: http://localhost:${activePort}/api/v1/health`);

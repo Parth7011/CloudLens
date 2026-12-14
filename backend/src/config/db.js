@@ -7,13 +7,13 @@ let pool = null;
 let directPool = null;
 
 function parseSslConfig(connectionString) {
-  // Neon requires SSL. When connecting to Neon via pg, enable SSL with rejectUnauthorized: false.
+  // Neon requires SSL with valid certificate verification in production.
   if (!connectionString) return false;
   if (connectionString.includes('localhost') || connectionString.includes('127.0.0.1')) {
     return false;
   }
   return {
-    rejectUnauthorized: false
+    rejectUnauthorized: true
   };
 }
 
