@@ -9,8 +9,25 @@ import apiRoutes from './routes/index.js';
 export const app = express();
 
 // Global Middleware
+const allowedOrigins = (config.clientUrl || '')
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
 app.use(cors({
-  origin: config.clientUrl,
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true);
+    const normalized = origin.replace(/\/+$/, '');
+    if (
+      allowedOrigins.includes(normalized) ||
+      normalized === 'http://localhost:5173' ||
+      normalized === 'http://127.0.0.1:5173' ||
+      /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(normalized)
+    ) {
+      return callback(null, true);
+    }
+    return callback(new Error(`CORS origin not allowed: ${origin}`));
+  },
   credentials: true
 }));
 app.use(express.json());

@@ -1,7 +1,9 @@
+import { API_BASE_URL as RENDER_API_BASE_URL } from '../config/url.js';
+
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL ||
   import.meta.env.VITE_API_URL ||
-  '/api/v1';
+  RENDER_API_BASE_URL;
 
 export class ApiError extends Error {
   constructor(message, status, code = 'API_ERROR', data = null) {
