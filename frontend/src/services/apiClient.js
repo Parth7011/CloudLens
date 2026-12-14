@@ -1,9 +1,23 @@
 import { API_BASE_URL as RENDER_API_BASE_URL } from '../config/url.js';
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ||
-  import.meta.env.VITE_API_URL ||
-  RENDER_API_BASE_URL;
+function resolveApiBaseUrl() {
+  const configured = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').trim();
+
+  // In production builds (e.g., Vercel), a relative "/api/v1" has no Vite proxy
+  // and hits Vercel's SPA rewrite to /index.html (returning 405 on POST).
+  if (!configured || (!import.meta.env.DEV && configured.startsWith('/'))) {
+    return RENDER_API_BASE_URL;
+  }
+
+  const trimmed = configured.replace(/\/+$/, '');
+  if (trimmed.startsWith('http') && !trimmed.endsWith('/api/v1')) {
+    return `${trimmed}/api/v1`;
+  }
+
+  return trimmed;
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
 
 export class ApiError extends Error {
   constructor(message, status, code = 'API_ERROR', data = null) {
