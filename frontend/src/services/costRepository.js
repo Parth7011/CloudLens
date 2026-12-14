@@ -14,16 +14,6 @@ import { fetchRecommendations } from './api/reportsApi.js';
 import { fetchProviders, syncAwsProvider } from './api/providersApi.js';
 import { fetchCurrentUser } from './api/authApi.js';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '/api/v1';
-
-function getHeaders() {
-  const token = localStorage.getItem('cloudlens_token');
-  return {
-    'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {})
-  };
-}
-
 /**
  * Fetches executive overview telemetry via centralized overviewApi.
  * Normalizes response for OverviewPage and preserves error propagation for error state.
